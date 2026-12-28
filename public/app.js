@@ -24,7 +24,14 @@ const state = {
   targeting: null, pendingMove: null, draft: [],
   gameKey: null, lastRoundForSplash: null, resultDismissed: false,
   modalName: null, eventSource: null, eventSourceKey: '', netBusy: false, splashTimer: null,
+  roomVersion: null, chatVersion: null, chatDraft: '', chatFocused: false, unreadChat: 0,
 };
+
+const mapPan = {
+  pointerId: null, startX: 0, startY: 0, startScroll: 0, lastX: 0, lastTime: 0,
+  velocity: 0, dragging: false, raf: 0, pendingX: null, inertiaRaf: 0,
+};
+let suppressMapClickUntil = 0;
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
@@ -152,8 +159,37 @@ function ensureFreshGameDraft(nextGame, previousGame) {
 
 function applyServerState(data) {
   if (!data?.room) return;
+  const previousRoom = state.room;
   const previousGame = state.game;
+  const sameRoom = Boolean(previousRoom && previousRoom.id === data.room.id);
+  const chat = data.room.chat || [];
+  const versionUnchanged = sameRoom && data.room.version === previousRoom.version;
+  const chatUnchanged = sameRoom && data.room.chatVersion === previousRoom.chatVersion && chat.length === (previousRoom.chat?.length || 0);
+  if (versionUnchanged && chatUnchanged) return;
+
+  if (versionUnchanged && sameRoom && state.screen === 'game') {
+    const previousChatCount = previousRoom.chat?.length || 0;
+    state.room = data.room;
+    state.roomVersion = data.room.version;
+    state.chatVersion = data.room.chatVersion;
+    if (state.activeTab === 'chat') {
+      state.unreadChat = 0;
+      updateChatMessagesOnly();
+    } else if (chat.length > previousChatCount) {
+      state.unreadChat += chat.slice(previousChatCount).filter((m) => m.from !== state.viewerId).length;
+    }
+    updateChatTabNotice();
+    return;
+  }
+
+  if (!sameRoom) {
+    state.unreadChat = 0;
+    state.chatDraft = '';
+    state.chatFocused = false;
+  }
   state.room = data.room;
+  state.roomVersion = data.room.version;
+  state.chatVersion = data.room.chatVersion;
   state.viewerId = data.viewerId || state.clientId;
   state.game = data.game;
   state.name = data.room.members?.find((m) => m.id === state.viewerId)?.name || state.name;
@@ -163,9 +199,13 @@ function applyServerState(data) {
     state.screen = 'lobby';
     state.gameKey = null;
     state.selectedNode = null;
+    state.unreadChat = 0;
+    state.chatDraft = '';
+    state.chatFocused = false;
     renderLobby();
   } else {
     state.screen = 'game';
+    if (state.activeTab === 'chat') state.unreadChat = 0;
     ensureFreshGameDraft(state.game, previousGame);
     renderGame();
     if (state.game.status === 'finished' && !state.resultDismissed && state.modalName !== 'result' && !state.modalName) {
@@ -722,7 +762,13 @@ function renderPanel() {
   const game = state.game;
   const viewer = viewerPlayer();
   const panel = $('#panelContent');
+  const previousChatInput = $('#chatInput');
+  if (previousChatInput) {
+    state.chatDraft = previousChatInput.value;
+    state.chatFocused = document.activeElement === previousChatInput;
+  }
   if (!viewer) {
+    panel.classList.remove('chat-mode');
     panel.innerHTML = `<div class="empty-guide"><span class="guide-icon">👀</span><strong>观战席</strong><p>你正在观看这局对战，无法下达指令。</p></div>`;
     return;
   }
@@ -753,12 +799,30 @@ function renderPanel() {
   let body = '';
   if (state.activeTab === 'log') body = renderLogTab();
   else if (state.activeTab === 'realm') body = renderRealmTab(proposalHtml);
+  else if (state.activeTab === 'chat') {
+    state.unreadChat = 0;
+    body = renderChatTab();
+  }
   else body = proposalHtml + renderOrdersTab(viewer, totals);
-  panel.innerHTML = state.activeTab === 'orders' ? resourceHero + body : resourceHero + body;
+  panel.classList.toggle('chat-mode', state.activeTab === 'chat');
+  panel.innerHTML = resourceHero + body;
   const tabs = $$('.command-tabs button');
   tabs.forEach((tab) => tab.classList.toggle('active', tab.dataset.tab === state.activeTab));
   const logTab = $('.command-tabs button[data-tab="log"]');
   if (logTab) logTab.classList.toggle('has-notice', pendingForMe.length > 0 && state.activeTab !== 'orders');
+  updateChatTabNotice();
+  if (state.activeTab === 'chat') {
+    requestAnimationFrame(() => {
+      scrollChatToBottom();
+      if (state.chatFocused) {
+        const input = $('#chatInput');
+        if (input) {
+          input.focus({ preventScroll: true });
+          input.setSelectionRange(input.value.length, input.value.length);
+        }
+      }
+    });
+  }
 }
 
 function renderOrdersTab(viewer, totals) {
@@ -908,6 +972,67 @@ function renderLogTab() {
     <div class="log-list">${logs.slice(0, 80).map((entry) => `<div class="log-entry ${entry.type}"><span class="log-round-tag">R${entry.round}</span>${esc(entry.text)}</div>`).join('') || '<div class="draft-empty">暂无战报</div>'}</div></div>`;
 }
 
+function formatChatTime(ts) {
+  try {
+    return new Date(ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+  } catch {
+    return '';
+  }
+}
+
+function renderChatMessages(messages) {
+  if (!messages.length) {
+    return `<div class="chat-empty"><span>💬</span><strong>还没有人说话</strong><p>和盟友商量进攻，或者先礼貌地宣布“和平”。</p></div>`;
+  }
+  return messages.map((message) => {
+    const self = message.from === state.viewerId;
+    const faction = FACTIONS[message.faction] || FACTIONS.dragon;
+    return `<div class="chat-message ${self ? 'self' : ''}">
+      <span class="chat-avatar f-${message.faction || 'dragon'}" style="background-image:url('/assets/faction-${message.faction || 'dragon'}.jpg')"></span>
+      <div class="chat-bubble">
+        <div class="chat-meta-line"><b>${self ? '你' : esc(message.name)}</b><small>${faction.name} · ${formatChatTime(message.ts)}</small></div>
+        <p>${esc(message.text)}</p>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function renderChatTab() {
+  const messages = state.room?.chat || [];
+  return `<div class="chat-shell">
+    <div class="chat-head"><span>仅当前房间可见</span><span id="chatCount">${messages.length}/80 · 不保存</span></div>
+    <div class="chat-messages" id="chatMessages">${renderChatMessages(messages)}</div>
+    <div class="chat-composer">
+      <input id="chatInput" type="text" maxlength="200" autocomplete="off" placeholder="说点什么…（最多 200 字）" value="${esc(state.chatDraft)}">
+      <button type="button" class="primary-btn" data-action="send-chat">发送</button>
+    </div>
+    <div class="chat-disclaimer">简易聊天只存在当前房间内存中，新开一局或服务重启后自动清空。</div>
+  </div>`;
+}
+
+function scrollChatToBottom() {
+  const box = $('#chatMessages');
+  if (box) box.scrollTop = box.scrollHeight;
+}
+
+function updateChatMessagesOnly() {
+  const box = $('#chatMessages');
+  if (!box) return;
+  const messages = state.room?.chat || [];
+  box.innerHTML = renderChatMessages(messages);
+  const count = $('#chatCount');
+  if (count) count.textContent = `${messages.length}/80 · 不保存`;
+  scrollChatToBottom();
+}
+
+function updateChatTabNotice() {
+  const tab = $('.command-tabs button[data-tab="chat"]');
+  if (tab) {
+    tab.classList.toggle('has-notice', state.unreadChat > 0);
+    tab.title = state.unreadChat > 0 ? `${state.unreadChat} 条未读消息` : '房间聊天';
+  }
+}
+
 function renderRealmTab(pendingHtml = '') {
   const game = state.game;
   const viewer = viewerPlayer();
@@ -940,7 +1065,107 @@ function renderRealmTab(pendingHtml = '') {
 
 // ---------- Map interactions & troop picker ----------
 
+function scheduleMapPan(wrap, clientX) {
+  mapPan.pendingX = clientX;
+  if (mapPan.raf) return;
+  mapPan.raf = requestAnimationFrame(() => {
+    mapPan.raf = 0;
+    if (mapPan.pendingX === null) return;
+    wrap.scrollLeft = mapPan.startScroll - (mapPan.pendingX - mapPan.startX);
+  });
+}
+
+function startMapInertia(wrap) {
+  cancelAnimationFrame(mapPan.inertiaRaf);
+  let velocity = clamp(mapPan.velocity, -3.2, 3.2);
+  if (Math.abs(velocity) < 0.04) return;
+  let lastTime = performance.now();
+  const step = (now) => {
+    const dt = Math.min(32, now - lastTime);
+    lastTime = now;
+    const before = wrap.scrollLeft;
+    const max = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
+    const next = clamp(before + velocity * dt, 0, max);
+    wrap.scrollLeft = next;
+    if ((next <= 0 && velocity < 0) || (next >= max && velocity > 0)) velocity = 0;
+    velocity *= Math.pow(0.93, dt / 16.67);
+    if (Math.abs(velocity) > 0.025) mapPan.inertiaRaf = requestAnimationFrame(step);
+  };
+  mapPan.inertiaRaf = requestAnimationFrame(step);
+}
+
+function initMapPan() {
+  const wrap = $('#mapWrap');
+  if (!wrap || wrap.dataset.panBound) return;
+  wrap.dataset.panBound = '1';
+
+  wrap.addEventListener('pointerdown', (event) => {
+    if (event.target.closest('#troopPicker')) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if (wrap.scrollWidth <= wrap.clientWidth + 1) return;
+    cancelAnimationFrame(mapPan.raf);
+    cancelAnimationFrame(mapPan.inertiaRaf);
+    // Setting scrollLeft to itself cancels an in-progress programmatic smooth scroll.
+    wrap.scrollLeft = wrap.scrollLeft;
+    mapPan.pointerId = event.pointerId;
+    mapPan.startX = event.clientX;
+    mapPan.startY = event.clientY;
+    mapPan.lastX = event.clientX;
+    mapPan.startScroll = wrap.scrollLeft;
+    mapPan.lastTime = performance.now();
+    mapPan.velocity = 0;
+    mapPan.dragging = false;
+    mapPan.moved = false;
+  }, { passive: true });
+
+  wrap.addEventListener('pointermove', (event) => {
+    if (mapPan.pointerId !== event.pointerId) return;
+    const dx = event.clientX - mapPan.startX;
+    const dy = event.clientY - mapPan.startY;
+    if (!mapPan.moved) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 6) return;
+      mapPan.moved = true;
+      if (Math.abs(dx) >= Math.abs(dy) * 0.55) {
+        mapPan.dragging = true;
+        wrap.classList.add('is-dragging');
+        try { wrap.setPointerCapture(event.pointerId); } catch { /* older browser */ }
+      }
+    }
+    if (!mapPan.dragging) return;
+    event.preventDefault();
+    const now = performance.now();
+    const dt = now - mapPan.lastTime;
+    if (dt > 0) {
+      mapPan.velocity = (mapPan.lastX - event.clientX) / dt;
+      mapPan.lastX = event.clientX;
+      mapPan.lastTime = now;
+    }
+    scheduleMapPan(wrap, event.clientX);
+  }, { passive: false });
+
+  const finishPan = (event, allowInertia) => {
+    if (mapPan.pointerId !== event.pointerId) return;
+    const wasDragging = mapPan.dragging;
+    const wasMoved = mapPan.moved;
+    if (wasMoved) suppressMapClickUntil = performance.now() + 360;
+    wrap.classList.remove('is-dragging');
+    if (wasDragging && allowInertia) {
+      if (performance.now() - mapPan.lastTime > 90) mapPan.velocity = 0;
+      startMapInertia(wrap);
+    }
+    mapPan.pointerId = null;
+    mapPan.dragging = false;
+    mapPan.moved = false;
+    mapPan.pendingX = null;
+    cancelAnimationFrame(mapPan.raf);
+    mapPan.raf = 0;
+  };
+  wrap.addEventListener('pointerup', (event) => finishPan(event, true));
+  wrap.addEventListener('pointercancel', (event) => finishPan(event, false));
+}
+
 function handleMapClick(event) {
+  if (performance.now() < suppressMapClickUntil) return;
   const target = event.target.closest('[data-node-id]');
   if (!target || state.game?.status !== 'playing') return;
   const nodeId = Number(target.dataset.nodeId);
@@ -1080,8 +1305,30 @@ async function handleAction(action, el, event) {
     case 'open-rules': openRulesModal(); break;
     case 'modal-backdrop': closeModal({ fromButton: true }); break;
     case 'close-modal': closeModal({ fromButton: true }); break;
-    case 'switch-tab':
-      state.activeTab = el.dataset.tab; renderPanel(); break;
+    case 'switch-tab': {
+      const nextTab = el.dataset.tab;
+      if (nextTab === 'chat') state.unreadChat = 0;
+      state.activeTab = nextTab;
+      renderPanel();
+      break;
+    }
+    case 'send-chat': {
+      const input = $('#chatInput');
+      const text = String(input?.value ?? state.chatDraft ?? '').trim();
+      if (!text) { showToast('先输入聊天内容。'); break; }
+      if (!state.room) break;
+      state.chatFocused = true;
+      const data = await runApi(`/api/rooms/${state.room.id}/chat`, { clientId: state.clientId, text });
+      if (data?.room) {
+        state.chatDraft = '';
+        const currentInput = $('#chatInput');
+        if (currentInput) {
+          currentInput.value = '';
+          currentInput.focus({ preventScroll: true });
+        }
+      }
+      break;
+    }
     case 'add-recruit': tryAddOrder({ type: 'recruit', nodeId: Number(el.dataset.node) }); break;
     case 'add-build': tryAddOrder({ type: 'build', nodeId: Number(el.dataset.node), kind: 'faction' }); break;
     case 'add-upgrade': tryAddOrder({ type: 'build', nodeId: Number(el.dataset.node), kind: 'upgrade' }); break;
@@ -1313,6 +1560,7 @@ document.addEventListener('input', (event) => {
     const confirm = $('[data-action="confirm-move"]');
     if (confirm) confirm.textContent = `确认派出 ${state.pendingMove.count} 兵`;
   }
+  if (event.target.id === 'chatInput') state.chatDraft = event.target.value;
 });
 
 document.addEventListener('change', (event) => {
@@ -1331,10 +1579,15 @@ document.addEventListener('keydown', (event) => {
       if ($('#joinCode').value.trim()) joinRoom(); else createRoom(true);
     }
   }
+  if (event.key === 'Enter' && event.target?.id === 'chatInput' && !event.isComposing) {
+    event.preventDefault();
+    $('[data-action="send-chat"]')?.click();
+  }
 });
 
 async function init() {
   initClientIdentity();
+  initMapPan();
   renderHome();
   const resumed = await tryResumeRoom();
   if (!resumed) switchScreen();

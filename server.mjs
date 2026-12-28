@@ -51,6 +51,14 @@ function cleanClientId(value) {
   return String(value || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
 }
 
+function cleanChatText(value) {
+  return String(value || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+}
+
+function touchRoom(room) {
+  room.version = (room.version || 0) + 1;
+}
+
 function publicState(room, clientId = '') {
   return {
     viewerId: clientId,
@@ -60,6 +68,9 @@ function publicState(room, clientId = '') {
       maxPlayers: room.maxPlayers,
       aiFill: room.aiFill,
       status: room.status,
+      version: room.version || 0,
+      chatVersion: room.chatVersion || 0,
+      chat: room.chat || [],
       members: room.members.map((m) => ({
         id: m.id, name: m.name, faction: m.faction, isHost: m.id === room.hostId,
       })),
@@ -169,6 +180,7 @@ function apiRoute(req, res, url) {
       const room = {
         id: code, hostId: clientId, maxPlayers, aiFill: Boolean(body.aiFill), status: 'lobby',
         members: [member], game: null, orders: {}, updatedAt: Date.now(),
+        version: 1, chatVersion: 0, chat: [], chatSeq: 0, lastChatAt: {},
       };
       rooms.set(code, room);
       json(res, 201, publicState(room, clientId));
@@ -232,6 +244,7 @@ function apiRoute(req, res, url) {
           member.name = cleanName(body.name);
         }
       }
+      touchRoom(room);
       broadcast(room);
       return json(res, 200, publicState(room, clientId));
     }
@@ -244,6 +257,7 @@ function apiRoute(req, res, url) {
       if (!FACTIONS[faction]) return json(res, 400, { error: '未知的阵营。' });
       if (memberFactionTaken(room, faction, member.id)) return json(res, 409, { error: '这个阵营已经被其他玩家选择。' });
       member.faction = faction;
+      touchRoom(room);
       broadcast(room);
       return json(res, 200, publicState(room, clientId));
     }
@@ -265,6 +279,11 @@ function apiRoute(req, res, url) {
       room.game = createGame(seats);
       room.orders = {};
       room.status = 'playing';
+      room.chat = [];
+      room.chatSeq = 0;
+      room.lastChatAt = {};
+      room.chatVersion = (room.chatVersion || 0) + 1;
+      touchRoom(room);
       broadcast(room);
       return json(res, 200, publicState(room, clientId));
     }
@@ -278,6 +297,7 @@ function apiRoute(req, res, url) {
       room.orders[member.id] = result.orders;
       player.submitted = true;
       maybeResolve(room);
+      touchRoom(room);
       broadcast(room);
       return json(res, 200, publicState(room, clientId));
     }
@@ -289,6 +309,7 @@ function apiRoute(req, res, url) {
       if (!result.ok) return json(res, 400, { error: result.error });
       const target = room.game.players.find((p) => p.id === targetId);
       if (target?.isAI) resolveAIProposal(room.game, result.proposal);
+      touchRoom(room);
       broadcast(room);
       return json(res, 200, publicState(room, clientId));
     }
@@ -297,6 +318,7 @@ function apiRoute(req, res, url) {
       if (room.status !== 'playing') return json(res, 409, { error: '对局已经结束。' });
       const result = respondToProposal(room.game, subId, member.id, Boolean(body.accept));
       if (!result.ok) return json(res, 400, { error: result.error });
+      touchRoom(room);
       broadcast(room);
       return json(res, 200, publicState(room, clientId));
     }
@@ -305,6 +327,31 @@ function apiRoute(req, res, url) {
       if (room.status !== 'playing') return json(res, 409, { error: '对局已经结束。' });
       const result = dissolveAlliance(room.game, member.id, String(body.targetId || ''));
       if (!result.ok) return json(res, 400, { error: result.error });
+      touchRoom(room);
+      broadcast(room);
+      return json(res, 200, publicState(room, clientId));
+    }
+
+    if (action === 'chat') {
+      if (room.status !== 'playing') return json(res, 409, { error: '进入对局后才能发送聊天消息。' });
+      const now = Date.now();
+      if (now - (room.lastChatAt?.[clientId] || 0) < 650) {
+        return json(res, 429, { error: '消息发送得有点快，稍等一下。' });
+      }
+      const text = cleanChatText(body.text);
+      if (!text) return json(res, 400, { error: '消息不能为空。' });
+      const gamePlayer = room.game?.players.find((p) => p.id === clientId);
+      if (!gamePlayer) return json(res, 403, { error: '你不在本局游戏中。' });
+      room.lastChatAt ||= {};
+      room.lastChatAt[clientId] = now;
+      room.chatSeq = (room.chatSeq || 0) + 1;
+      room.chat ||= [];
+      room.chat.push({
+        id: `c${room.chatSeq}`, from: clientId, name: gamePlayer.name,
+        faction: gamePlayer.faction, text, ts: now,
+      });
+      if (room.chat.length > 80) room.chat.splice(0, room.chat.length - 80);
+      room.chatVersion = (room.chatVersion || 0) + 1;
       broadcast(room);
       return json(res, 200, publicState(room, clientId));
     }
@@ -314,6 +361,11 @@ function apiRoute(req, res, url) {
       room.status = 'lobby';
       room.game = null;
       room.orders = {};
+      room.chat = [];
+      room.chatSeq = 0;
+      room.lastChatAt = {};
+      room.chatVersion = (room.chatVersion || 0) + 1;
+      touchRoom(room);
       broadcast(room);
       return json(res, 200, publicState(room, clientId));
     }
@@ -325,6 +377,7 @@ function apiRoute(req, res, url) {
           rooms.delete(room.id);
         } else {
           if (room.hostId === clientId) room.hostId = room.members[0].id;
+          touchRoom(room);
           broadcast(room);
         }
       }

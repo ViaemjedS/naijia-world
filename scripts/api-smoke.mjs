@@ -24,6 +24,11 @@ await call(`/api/rooms/${code}/faction`, { clientId: b, faction: 'bull' });
 const started = await call(`/api/rooms/${code}/start`, { clientId: a });
 if (started.room.status !== 'playing' || started.game.players.length !== 2) throw new Error('两人联机对局未能开始');
 
+const chatted = await call(`/api/rooms/${code}/chat`, { clientId: a, text: '联机聊天验收' });
+if (chatted.room.chat.length !== 1 || chatted.room.chat[0].text !== '联机聊天验收') throw new Error('聊天消息未进入房间内存');
+const chatStateForB = await call(`/api/rooms/${code}/state?clientId=${encodeURIComponent(b)}`, null, 'GET');
+if (chatStateForB.room.chat[0]?.name !== '甲领主') throw new Error('其他玩家无法通过房间状态收到聊天消息');
+
 const proposed = await call(`/api/rooms/${code}/propose`, { clientId: a, targetId: b, type: 'nap', duration: 2 });
 const proposal = proposed.game.proposals.find((p) => p.from === a && p.to === b && p.status === 'pending');
 if (!proposal) throw new Error('使者提议未进入等待回应状态');
@@ -35,4 +40,7 @@ if (waiting.game.round !== 1 || waiting.game.players.find((p) => p.id === a).sub
 const resolved = await call(`/api/rooms/${code}/submit`, { clientId: b, orders: [] });
 if (resolved.game.round !== 2) throw new Error('两位玩家都提交后没有进入下一回合');
 
-console.log(`联机 API 验收通过：房间 ${code} 完成加入、选阵营、结盟、双人提交与回合结算。`);
+const rematched = await call(`/api/rooms/${code}/rematch`, { clientId: a });
+if (rematched.room.chat.length !== 0) throw new Error('新开一局时聊天记录没有清空');
+
+console.log(`联机 API 验收通过：房间 ${code} 完成加入、选阵营、聊天、结盟、双人提交、回合结算与临时聊天清理。`);

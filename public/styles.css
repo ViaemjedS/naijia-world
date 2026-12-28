@@ -1470,3 +1470,50 @@ button, .node-group, [data-action] { -webkit-tap-highlight-color: transparent; t
   .round-summary-actions > span { text-align: center; }
   .round-summary-actions .primary-btn { width: 100%; }
 }
+
+/* Food-based AP hint */
+.ap-side { display: flex; align-items: center; gap: 6px; }
+.ap-next { color: var(--ink-faint); font-size: 6px; white-space: nowrap; }
+
+/* Desktop and mobile both use a two-dimensional draggable board. */
+.map-pan-tip { display: block; }
+.map-wrap {
+  overflow: auto;
+  scroll-snap-type: none;
+  overscroll-behavior: contain;
+  cursor: grab;
+  scrollbar-width: none;
+}
+.map-wrap::-webkit-scrollbar { display: none; }
+#mapSvg {
+  width: 1320px;
+  height: 968px;
+  min-width: 1320px;
+  max-width: none;
+  scroll-snap-align: none;
+}
+
+/* Zodiac reference inside rules */
+.zodiac-rule-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 9px; }
+.rule-zodiac-card {
+  --tc: #615aa8;
+  --tc-soft: #eeedff;
+  display: flex; align-items: flex-start; gap: 7px; padding: 7px 8px; border-radius: 10px;
+  background: var(--tc-soft); border: 1px solid color-mix(in srgb, var(--tc) 25%, #ded4c2);
+}
+.rule-zodiac-card > span { flex: 0 0 24px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 8px; background: rgba(255,255,255,0.72); font-size: 15px; }
+.rule-zodiac-card b { display: block; color: var(--tc); font-family: var(--display); font-size: 13px; line-height: 1.1; }
+.rule-zodiac-card small { display: block; margin-top: 3px; color: var(--ink-soft); font-size: 7px; line-height: 1.45; }
+.rule-zodiac-card.tone-night { --tc: #615aa8; --tc-soft: #eeedff; }
+.rule-zodiac-card.tone-wall { --tc: #55766b; --tc-soft: #e9f3ef; }
+.rule-zodiac-card.tone-levy { --tc: #bd5d4e; --tc-soft: #ffebe6; }
+.rule-zodiac-card.tone-food { --tc: #b47a29; --tc-soft: #fff1d8; }
+.rule-zodiac-card.tone-mind { --tc: #3f8a68; --tc-soft: #e4f4ea; }
+.rule-zodiac-card.tone-gold { --tc: #9b7826; --tc-soft: #fff4c9; }
+
+@media (max-width: 860px) {
+  .map-wrap { overflow: auto; scroll-snap-type: none; touch-action: none; }
+  #mapSvg { width: 680px; height: 498px; min-width: 680px; max-width: none; scroll-snap-align: none; }
+  .ap-next { font-size: 6px; }
+  .zodiac-rule-grid { grid-template-columns: 1fr; }
+}

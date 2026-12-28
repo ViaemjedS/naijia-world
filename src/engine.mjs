@@ -33,12 +33,18 @@ const SCHOOL_NAMES = { farm: '农桑', craft: '匠作', diplomacy: '合纵' };
 const TREATY_NAMES = { nap: '互不侵犯', trade: '贸易协定', alliance: '正式同盟' };
 
 export const TACTICS = {
-  night_raid: { name: '夜袭', icon: '🌙', desc: '本回合你发起的每次进攻战力 +2。' },
-  iron_wall: { name: '铁壁', icon: '🛡️', desc: '本回合你的所有据点防御力 +2。' },
-  conscription: { name: '征兵令', icon: '🚩', desc: '在兵力最少且未满员的己方据点获得 2 名守军。' },
-  emergency_food: { name: '应急粮', icon: '🍞', desc: '立即获得 3 份粮食。' },
-  strategy: { name: '奇谋', icon: '💡', desc: '立即获得 1 点阵营能量。' },
-  plunder: { name: '掠夺', icon: '💰', desc: '本回合首次攻占敌方据点时，额外获得 2 粮与 1 点能量。' },
+  rat: { name: '子鼠·穿隙', icon: '🐭', desc: '本回合你发起的进攻忽略目标 1 点防御力。' },
+  ox: { name: '丑牛·镇岳', icon: '🐮', desc: '本回合你的所有据点防御力 +3。' },
+  tiger: { name: '寅虎·破阵', icon: '🐯', desc: '本回合你发起的每次进攻战力 +3。' },
+  rabbit: { name: '卯兔·脱兔', icon: '🐰', desc: '本回合首次失去据点时，最多 2 名守军撤往相邻己方据点。' },
+  dragon: { name: '辰龙·君临', icon: '🐲', desc: '本回合首都与圣所防御 +2；控制至少 2 座圣所时改为 +4。' },
+  snake: { name: '巳蛇·蜕皮', icon: '🐍', desc: '本回合首次失去据点时，立即获得 2 粮与 1 点阵营能量。' },
+  horse: { name: '午马·奔袭', icon: '🐴', desc: '本回合从己方关隘或粮仓发起的进攻战力 +2。' },
+  goat: { name: '未羊·献祭', icon: '🐐', desc: '从兵力最多的己方据点移出 1 名守军，获得 2 粮与 2 点阵营能量。' },
+  monkey: { name: '申猴·变化', icon: '🐵', desc: '复制本局上一张其他生肖牌的效果；若还没有，则获得 1 粮与 1 点能量。' },
+  rooster: { name: '酉鸡·司晨', icon: '🐔', desc: '立即获得 1 粮，并额外抽 1 张生肖牌。' },
+  dog: { name: '戌狗·守夜', icon: '🐶', desc: '本回合首都与关隘防御 +2；正式盟友的所有据点防御 +1。' },
+  pig: { name: '亥猪·丰食', icon: '🐷', desc: '立即获得 4 粮，但本回合你发起的进攻战力 -1。' },
 };
 const TACTIC_TYPES = Object.keys(TACTICS);
 
@@ -230,6 +236,8 @@ export function createGame(seats) {
     status: 'playing',
     roundBuffs: {},
     aiProposalRound: 0,
+    lastTacticType: null,
+    roundStartTacticType: null,
     tacticDeck: [],
     tacticDiscard: [],
     cardSeq: 0,
@@ -237,7 +245,7 @@ export function createGame(seats) {
   };
   game.tacticDeck = [];
   for (const type of TACTIC_TYPES) {
-    for (let copy = 0; copy < 2; copy += 1) game.tacticDeck.push({ id: `card-${++game.cardSeq}`, type });
+    game.tacticDeck.push({ id: `card-${++game.cardSeq}`, type });
   }
   shuffleCards(game, game.tacticDeck);
   addLog(game, 'system', `第 1 回合开始。前 ${PEACE_ROUNDS} 回合为拓荒期，不能进攻其他玩家。`);
@@ -351,12 +359,20 @@ function activeAlliance(game, a, b) {
   return activeTreaty(game, a, b, 'alliance');
 }
 
+export function actionPointsForFood(food) {
+  if (food >= 12) return 5;
+  if (food >= 8) return 4;
+  if (food >= 4) return 3;
+  return 2;
+}
+
 function startRound(game, initial = false) {
   if (!initial) {
     game.round += 1;
     game.roundEvents = [];
   }
   game.roundBuffs = {};
+  game.roundStartTacticType = game.lastTacticType || null;
   for (const node of game.nodes) delete node.newGuard;
 
   for (const treaty of game.treaties) {
@@ -392,7 +408,7 @@ function startRound(game, initial = false) {
     }
     player.food = clamp(player.food + foodGain, 0, 20);
     player.energy = clamp(player.energy + energyGain, 0, 10);
-    player.ap = 3;
+    player.ap = actionPointsForFood(player.food);
     player.submitted = false;
     if (player.isAI) player.submitted = true;
   }
@@ -440,31 +456,75 @@ function orderCost(player, order) {
 function applyTacticCard(game, player, card) {
   const meta = TACTICS[card.type];
   if (!meta) return;
-  if (card.type === 'night_raid') {
-    game.roundBuffs[`tactic:raid:${player.id}`] = true;
-    addLog(game, 'faction', `🌙 ${player.name} 打出战术牌「夜袭」，本回合进攻战力 +2。`);
-  } else if (card.type === 'iron_wall') {
-    game.roundBuffs[`tactic:wall:${player.id}`] = true;
-    addLog(game, 'faction', `🛡 ${player.name} 打出战术牌「铁壁」，本回合全部据点防御 +2。`);
-  } else if (card.type === 'conscription') {
-    const candidates = ownedNodes(game, player.id).filter((node) => node.troops < node.capacity);
-    const node = candidates.sort((a, b) => a.troops - b.troops || a.id - b.id)[0];
-    if (node) {
-      const added = Math.min(2, node.capacity - node.troops);
-      node.troops += added;
-      node.newGuard = (node.newGuard || 0) + added;
-      addLog(game, 'faction', `🚩 ${player.name} 打出「征兵令」，${node.name} 获得 ${added} 名守军。`);
+  if (card.type === 'monkey') {
+    const copied = game.roundStartTacticType && game.roundStartTacticType !== 'monkey' ? game.roundStartTacticType : null;
+    if (copied && TACTICS[copied]) {
+      addLog(game, 'faction', `🐵 ${player.name} 打出「申猴·变化」，模仿上一张生肖牌「${TACTICS[copied].name}」。`);
+      applyTacticCard(game, player, { ...card, type: copied });
+    } else {
+      player.food = clamp(player.food + 1, 0, 20);
+      player.energy = clamp(player.energy + 1, 0, 10);
+      addLog(game, 'faction', `🐵 ${player.name} 打出「申猴·变化」，获得 1 粮与 1 点${FACTIONS[player.faction].energy}。`);
     }
-  } else if (card.type === 'emergency_food') {
-    player.food = clamp(player.food + 3, 0, 20);
-    addLog(game, 'faction', `🍞 ${player.name} 打出「应急粮」，立即获得 3 份粮食。`);
-  } else if (card.type === 'strategy') {
-    player.energy = clamp(player.energy + 1, 0, 10);
-    addLog(game, 'faction', `💡 ${player.name} 打出「奇谋」，立即获得 1 点${FACTIONS[player.faction].energy}。`);
-  } else if (card.type === 'plunder') {
-    game.roundBuffs[`tactic:plunder:${player.id}`] = true;
-    addLog(game, 'faction', `💰 ${player.name} 打出战术牌「掠夺」，本回合首次攻占敌方据点将获得额外资源。`);
+    return;
   }
+  const key = `tactic:${card.type}:${player.id}`;
+  if (card.type === 'rat') {
+    game.roundBuffs[key] = true;
+    addLog(game, 'faction', `🐭 ${player.name} 打出「子鼠·穿隙」，本回合进攻忽略目标 1 点防御。`);
+  } else if (card.type === 'ox') {
+    game.roundBuffs[key] = true;
+    addLog(game, 'faction', `🐮 ${player.name} 打出「丑牛·镇岳」，本回合全部据点防御 +3。`);
+  } else if (card.type === 'tiger') {
+    game.roundBuffs[key] = true;
+    addLog(game, 'faction', `🐯 ${player.name} 打出「寅虎·破阵」，本回合进攻战力 +3。`);
+  } else if (card.type === 'rabbit') {
+    game.roundBuffs[key] = true;
+    addLog(game, 'faction', `🐰 ${player.name} 打出「卯兔·脱兔」，首次失守时最多撤出 2 名守军。`);
+  } else if (card.type === 'dragon') {
+    game.roundBuffs[key] = true;
+    addLog(game, 'faction', `🐲 ${player.name} 打出「辰龙·君临」，首都与圣所获得额外防御。`);
+  } else if (card.type === 'snake') {
+    game.roundBuffs[key] = true;
+    addLog(game, 'faction', `🐍 ${player.name} 打出「巳蛇·蜕皮」，首次失守时将获得资源补偿。`);
+  } else if (card.type === 'horse') {
+    game.roundBuffs[key] = true;
+    addLog(game, 'faction', `🐴 ${player.name} 打出「午马·奔袭」，从关隘或粮仓发起的进攻 +2。`);
+  } else if (card.type === 'goat') {
+    const source = ownedNodes(game, player.id).filter((node) => node.troops > 0).sort((a, b) => b.troops - a.troops || a.id - b.id)[0];
+    if (source) source.troops -= 1;
+    player.food = clamp(player.food + 2, 0, 20);
+    player.energy = clamp(player.energy + 2, 0, 10);
+    addLog(game, 'faction', `🐐 ${player.name} 打出「未羊·献祭」，${source ? `从 ${source.name} 献出 1 名守军，` : ''}获得 2 粮与 2 点${FACTIONS[player.faction].energy}。`);
+  } else if (card.type === 'rooster') {
+    player.food = clamp(player.food + 1, 0, 20);
+    drawTacticCards(game, player, 1);
+    addLog(game, 'faction', `🐔 ${player.name} 打出「酉鸡·司晨」，获得 1 粮并额外抽 1 张生肖牌。`);
+  } else if (card.type === 'dog') {
+    game.roundBuffs[key] = true;
+    addLog(game, 'faction', `🐶 ${player.name} 打出「戌狗·守夜」，首都与关隘防御 +2，并为正式盟友提供守护。`);
+  } else if (card.type === 'pig') {
+    player.food = clamp(player.food + 4, 0, 20);
+    game.roundBuffs[key] = true;
+    addLog(game, 'faction', `🐷 ${player.name} 打出「亥猪·丰食」，获得 4 粮，但本回合进攻战力 -1。`);
+  }
+  game.lastTacticType = card.type;
+}
+
+function tacticResourceGain(game, player, card) {
+  if (!card) return { food: 0, energy: 0 };
+  let type = card.type;
+  if (type === 'monkey') {
+    if (!game.roundStartTacticType) return { food: 1, energy: 1 };
+    type = game.roundStartTacticType;
+  }
+  if (type === 'pig') return { food: 4, energy: 0 };
+  if (type === 'rooster') return { food: 1, energy: 0 };
+  if (type === 'goat') {
+    const hasTroops = ownedNodes(game, player.id).some((node) => node.troops > 0);
+    return hasTroops ? { food: 2, energy: 2 } : { food: 0, energy: 0 };
+  }
+  return { food: 0, energy: 0 };
 }
 
 export function validateOrders(game, playerId, rawOrders) {
@@ -478,8 +538,12 @@ export function validateOrders(game, playerId, rawOrders) {
   let apUsed = 0;
   let foodUsed = 0;
   let energyUsed = 0;
+  let foodGained = 0;
+  let energyGained = 0;
   const outbound = new Map();
   const buildsOnNode = new Set();
+  const virtualTroops = new Map(game.nodes.map((node) => [node.id, node.troops]));
+  const virtualCapacity = new Map(game.nodes.map((node) => [node.id, node.capacity]));
   let nurtureCount = 0;
   let tacticCount = 0;
   const pivot = { ...player, schools: { ...player.schools } };
@@ -496,12 +560,18 @@ export function validateOrders(game, playerId, rawOrders) {
 
     if (order.type === 'tactic') {
       tacticCount += 1;
-      if (tacticCount > 1) return { ok: false, error: '每回合最多打出一张战术牌。' };
-      if (!player.hand?.some((card) => card.id === order.cardId)) return { ok: false, error: '这张战术牌不在你的手牌中。' };
+      if (tacticCount > 1) return { ok: false, error: '每回合最多打出一张生肖牌。' };
+      const card = player.hand?.find((item) => item.id === order.cardId);
+      if (!card) return { ok: false, error: '这张生肖牌不在你的手牌中。' };
+      const gain = tacticResourceGain(game, player, card);
+      foodGained += gain.food;
+      energyGained += gain.energy;
     } else if (order.type === 'recruit') {
       const node = getNode(game, nodeId);
       if (!node || node.owner !== playerId) return { ok: false, error: '只能在己方据点招募。' };
-      if (node.troops + 2 > node.capacity) return { ok: false, error: `${node.name} 的驻军容量不足。` };
+      const nextTroops = (virtualTroops.get(nodeId) || 0) + 2;
+      if (nextTroops > (virtualCapacity.get(nodeId) || node.capacity)) return { ok: false, error: `${node.name} 的驻军容量不足。` };
+      virtualTroops.set(nodeId, nextTroops);
     } else if (order.type === 'build') {
       const node = getNode(game, nodeId);
       if (!node || node.owner !== playerId) return { ok: false, error: '只能在己方据点建设。' };
@@ -511,8 +581,13 @@ export function validateOrders(game, playerId, rawOrders) {
         if (node.building) return { ok: false, error: `${node.name} 已经有阵营建筑。` };
         const count = ownedNodes(game, playerId).filter((n) => n.building === 'faction').length;
         if ((player.faction === 'rat' || player.faction === 'pear') && count >= 3) return { ok: false, error: '该类建筑最多建造 3 座。' };
+        if (player.faction === 'bull') {
+          virtualCapacity.set(nodeId, (virtualCapacity.get(nodeId) || node.capacity) + 1);
+          energyGained += 1;
+        }
       } else if (order.kind === 'upgrade') {
         if (node.level > 0) return { ok: false, error: `${node.name} 已经完成升级。` };
+        virtualCapacity.set(nodeId, (virtualCapacity.get(nodeId) || node.capacity) + 2);
       } else {
         return { ok: false, error: '未知的建设类型。' };
       }
@@ -566,8 +641,8 @@ export function validateOrders(game, playerId, rawOrders) {
   }
 
   if (apUsed > player.ap) return { ok: false, error: `行动点不足：需要 ${apUsed}，只有 ${player.ap}。` };
-  if (foodUsed > player.food) return { ok: false, error: `粮食不足：需要 ${foodUsed}，只有 ${player.food}。` };
-  if (energyUsed > player.energy) return { ok: false, error: `${FACTIONS[player.faction].energy}不足：需要 ${energyUsed}，只有 ${player.energy}。` };
+  if (foodUsed > player.food + foodGained) return { ok: false, error: `粮食不足：需要 ${foodUsed}，只有 ${player.food + foodGained}。` };
+  if (energyUsed > player.energy + energyGained) return { ok: false, error: `${FACTIONS[player.faction].energy}不足：需要 ${energyUsed}，只有 ${player.energy + energyGained}。` };
   return { ok: true };
 }
 
@@ -610,21 +685,60 @@ function captureNode(game, node, newOwner, troops) {
   return oldOwner;
 }
 
+function retreatWithRabbit(game, defender, node) {
+  const key = `tactic:rabbit:${defender.id}`;
+  const usedKey = `tactic:rabbit-used:${defender.id}`;
+  if (!game.roundBuffs?.[key] || game.roundBuffs?.[usedKey] || node.troops <= 0) return 0;
+  const destinations = node.edges.map((id) => game.nodes[id]).filter((target) => target.owner === defender.id && target.troops < target.capacity);
+  let remaining = Math.min(2, node.troops);
+  let saved = 0;
+  for (const target of destinations) {
+    if (remaining <= 0) break;
+    const room = target.capacity - target.troops;
+    const moved = Math.min(remaining, room);
+    if (moved > 0) {
+      target.troops += moved;
+      remaining -= moved;
+      saved += moved;
+    }
+  }
+  if (saved > 0) {
+    game.roundBuffs[usedKey] = true;
+    addLog(game, 'battle', `🐰 ${defender.name} 触发「卯兔·脱兔」，${saved} 名守军从 ${node.name} 撤往相邻据点。`);
+  }
+  return saved;
+}
+
 function resolveAttack(game, targetId, attacks) {
   const node = game.nodes[targetId];
   const defenderId = node.owner;
   const defender = defenderId ? getPlayer(game, defenderId) : null;
   let defenderTroops = node.troops;
   let defenderBonus = nodeDefenseBonus(game, node);
-  if (defender && game.roundBuffs?.[`tactic:wall:${defender.id}`]) defenderBonus += 2;
+  if (defender) {
+    if (game.roundBuffs?.[`tactic:ox:${defender.id}`]) defenderBonus += 3;
+    if (game.roundBuffs?.[`tactic:dragon:${defender.id}`] && (node.type === 'capital' || node.type === 'sanctuary')) {
+      defenderBonus += sanctuaryCount(game, [defender.id]) >= 2 ? 4 : 2;
+    }
+    if (game.roundBuffs?.[`tactic:dog:${defender.id}`] && (node.type === 'capital' || node.type === 'pass')) defenderBonus += 2;
+    const alliance = game.treaties.find((treaty) => treaty.status === 'active' && treaty.type === 'alliance' && (treaty.a === defender.id || treaty.b === defender.id));
+    if (alliance) {
+      const allyId = alliance.a === defender.id ? alliance.b : alliance.a;
+      if (game.roundBuffs?.[`tactic:dog:${allyId}`]) defenderBonus += 1;
+    }
+  }
+  const ratCount = new Set(attacks.filter((attack) => game.roundBuffs?.[`tactic:rat:${attack.playerId}`]).map((attack) => attack.playerId)).size;
+  defenderBonus = Math.max(0, defenderBonus - ratCount);
 
   let totalAttackTroops = attacks.reduce((sum, a) => sum + a.troops, 0);
   let attackerPower = totalAttackTroops;
   for (const attack of attacks) {
     if (game.roundBuffs?.[`bull:${attack.from}`] && getPlayer(game, attack.playerId)?.faction === 'bull') attackerPower += 3;
+    if (game.roundBuffs?.[`tactic:horse:${attack.playerId}`] && ['pass', 'granary'].includes(game.nodes[attack.from].type)) attackerPower += 2;
   }
-  const raidCount = new Set(attacks.filter((attack) => game.roundBuffs?.[`tactic:raid:${attack.playerId}`]).map((attack) => attack.playerId)).size;
-  attackerPower += raidCount * 2;
+  const tigerCount = new Set(attacks.filter((attack) => game.roundBuffs?.[`tactic:tiger:${attack.playerId}`]).map((attack) => attack.playerId)).size;
+  const pigCount = new Set(attacks.filter((attack) => game.roundBuffs?.[`tactic:pig:${attack.playerId}`]).map((attack) => attack.playerId)).size;
+  attackerPower = Math.max(0, attackerPower + tigerCount * 3 - pigCount);
   const defenderPower = defenderTroops + defenderBonus;
 
   const defenderLabel = defender ? `${defender.name}（${FACTIONS[defender.faction].name}）` : '中立守军';
@@ -643,20 +757,18 @@ function resolveAttack(game, targetId, attacks) {
       if (origin.owner === attack.playerId) origin.troops = Math.min(origin.capacity, origin.troops + back);
     }
     const occupying = Math.min(node.capacity, Math.max(1, mainShare));
+    if (defender) retreatWithRabbit(game, defender, node);
     const oldOwner = captureNode(game, node, main.playerId, occupying);
     if (oldOwner && oldOwner !== main.playerId) {
       addLog(game, 'battle', `🏴 ${playerName(game, main.playerId)} 攻占了 ${node.name}，${playerName(game, oldOwner)} 失去该据点。`);
       if (defender) defender.sanctuaryStreak = 0;
-      const plunderKey = `tactic:plunder:${main.playerId}`;
-      const plunderUsedKey = `tactic:plunder-used:${main.playerId}`;
-      if (game.roundBuffs?.[plunderKey] && !game.roundBuffs?.[plunderUsedKey]) {
-        const plunderer = getPlayer(game, main.playerId);
-        if (plunderer) {
-          game.roundBuffs[plunderUsedKey] = true;
-          plunderer.food = clamp(plunderer.food + 2, 0, 20);
-          plunderer.energy = clamp(plunderer.energy + 1, 0, 10);
-          addLog(game, 'faction', `💰 ${plunderer.name} 触发「掠夺」，从 ${node.name} 额外获得 2 粮与 1 点${FACTIONS[plunderer.faction].energy}。`);
-        }
+      const snakeKey = `tactic:snake:${oldOwner}`;
+      const snakeUsedKey = `tactic:snake-used:${oldOwner}`;
+      if (defender && game.roundBuffs?.[snakeKey] && !game.roundBuffs?.[snakeUsedKey]) {
+        game.roundBuffs[snakeUsedKey] = true;
+        defender.food = clamp(defender.food + 2, 0, 20);
+        defender.energy = clamp(defender.energy + 1, 0, 10);
+        addLog(game, 'faction', `🐍 ${defender.name} 触发「巳蛇·蜕皮」，失去 ${node.name} 后获得 2 粮与 1 点${FACTIONS[defender.faction].energy}。`);
       }
     } else {
       addLog(game, 'battle', `🏴 ${playerName(game, main.playerId)} 占领了中立据点 ${node.name}。`);
@@ -692,6 +804,8 @@ export function resolveRound(game, ordersByPlayer) {
     if (!activeIds.has(playerId) || !Array.isArray(orders)) continue;
     for (const order of orders) actions.push({ ...order, playerId });
   }
+  // Resolve zodiac cards first so immediate resource gains are available to other orders.
+  actions.sort((a, b) => (b.type === 'tactic' ? 1 : 0) - (a.type === 'tactic' ? 1 : 0));
 
   // 1. Recruitment, construction, faction development and non-move orders.
   const moveOrders = [];
@@ -1185,7 +1299,7 @@ function treatyBlocks(game, a, b) {
 function generateAIOrdersMutable(game, playerId) {
   const player = getPlayer(game, playerId);
   if (!player || player.eliminated) return [];
-  let ap = 3;
+  let ap = player.ap;
   let food = player.food;
   let energy = player.energy;
   const orders = [];
@@ -1240,19 +1354,30 @@ function generateAIOrdersMutable(game, playerId) {
       return target.owner && target.owner !== playerId && game.round > game.peaceRounds && !treatyBlocks(game, playerId, target.owner);
     }));
     const scores = {
-      night_raid: hostileNeighbour ? 7 : 1,
-      iron_wall: hostileNeighbour ? 6 : 2,
-      conscription: 4,
-      emergency_food: food < 5 ? 7 : 2,
-      strategy: energy < 3 ? 6 : 2,
-      plunder: hostileNeighbour ? 6 : 1,
+      rat: hostileNeighbour ? 5 : 2,
+      ox: hostileNeighbour ? 5 : 2,
+      tiger: hostileNeighbour ? 7 : 1,
+      rabbit: hostileNeighbour ? 4 : 1,
+      dragon: ownedNodes(game, player.id).filter((n) => n.type === 'sanctuary').length >= 2 ? 7 : 3,
+      snake: hostileNeighbour ? 4 : 1,
+      horse: hostileNeighbour && owned().some((n) => ['pass', 'granary'].includes(n.type)) ? 6 : 2,
+      goat: energy < 5 ? 5 : 2,
+      monkey: game.roundStartTacticType ? 5 : 1,
+      rooster: player.hand.length <= 2 ? 5 : 3,
+      dog: hostileNeighbour ? 4 : 2,
+      pig: food < 8 ? 7 : 1,
     };
     const card = player.hand.slice().sort((a, b) => (scores[b.type] || 0) - (scores[a.type] || 0))[0];
     if (card && (scores[card.type] || 0) >= 4) {
       player.hand = player.hand.filter((item) => item.id !== card.id);
       orders.push({ type: 'tactic', cardId: card.id });
-      if (card.type === 'emergency_food') food = clamp(food + 3, 0, 20);
-      if (card.type === 'strategy') energy = clamp(energy + 1, 0, 10);
+      const effectiveType = card.type === 'monkey' ? (game.roundStartTacticType || null) : card.type;
+      if (card.type === 'monkey' && !effectiveType) {
+        food = clamp(food + 1, 0, 20);
+        energy = clamp(energy + 1, 0, 10);
+      } else if (effectiveType === 'pig') food = clamp(food + 4, 0, 20);
+      else if (effectiveType === 'rooster') food = clamp(food + 1, 0, 20);
+      else if (effectiveType === 'goat') { food = clamp(food + 2, 0, 20); energy = clamp(energy + 2, 0, 10); }
     }
   }
 

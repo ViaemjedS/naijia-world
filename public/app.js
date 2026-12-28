@@ -17,12 +17,18 @@ const FACTION_SEALS = { dragon: '奶', bull: '牛', rat: '鼠', pear: '梨' };
 const TREATY_NAMES = { nap: '互不侵犯', trade: '贸易协定', alliance: '正式同盟' };
 const NPC_ORDER = { nap: 6, alliance: 9 };
 const TACTICS = {
-  night_raid: { name: '夜袭', icon: '🌙', desc: '本回合你发起的每次进攻战力 +2。', tone: 'night' },
-  iron_wall: { name: '铁壁', icon: '🛡️', desc: '本回合你的所有据点防御力 +2。', tone: 'wall' },
-  conscription: { name: '征兵令', icon: '🚩', desc: '兵力最少且未满员的己方据点获得 2 名守军。', tone: 'levy' },
-  emergency_food: { name: '应急粮', icon: '🍞', desc: '立即获得 3 份粮食。', tone: 'food' },
-  strategy: { name: '奇谋', icon: '💡', desc: '立即获得 1 点阵营能量。', tone: 'mind' },
-  plunder: { name: '掠夺', icon: '💰', desc: '本回合首次攻占敌方据点，额外获得 2 粮与 1 点能量。', tone: 'gold' },
+  rat: { name: '子鼠·穿隙', icon: '🐭', desc: '本回合你发起的进攻忽略目标 1 点防御力。', tone: 'night' },
+  ox: { name: '丑牛·镇岳', icon: '🐮', desc: '本回合你的所有据点防御力 +3。', tone: 'wall' },
+  tiger: { name: '寅虎·破阵', icon: '🐯', desc: '本回合你发起的每次进攻战力 +3。', tone: 'levy' },
+  rabbit: { name: '卯兔·脱兔', icon: '🐰', desc: '本回合首次失去据点时，最多 2 名守军撤往相邻己方据点。', tone: 'mind' },
+  dragon: { name: '辰龙·君临', icon: '🐲', desc: '本回合首都与圣所防御 +2；控制至少 2 座圣所时改为 +4。', tone: 'gold' },
+  snake: { name: '巳蛇·蜕皮', icon: '🐍', desc: '本回合首次失去据点时，立即获得 2 粮与 1 点阵营能量。', tone: 'mind' },
+  horse: { name: '午马·奔袭', icon: '🐴', desc: '本回合从己方关隘或粮仓发起的进攻战力 +2。', tone: 'food' },
+  goat: { name: '未羊·献祭', icon: '🐐', desc: '从兵力最多的己方据点移出 1 名守军，获得 2 粮与 2 点阵营能量。', tone: 'levy' },
+  monkey: { name: '申猴·变化', icon: '🐵', desc: '复制本局上一张其他生肖牌的效果；若还没有，则获得 1 粮与 1 点能量。', tone: 'wall' },
+  rooster: { name: '酉鸡·司晨', icon: '🐔', desc: '立即获得 1 粮，并额外抽 1 张生肖牌。', tone: 'gold' },
+  dog: { name: '戌狗·守夜', icon: '🐶', desc: '本回合首都与关隘防御 +2；正式盟友的所有据点防御 +1。', tone: 'wall' },
+  pig: { name: '亥猪·丰食', icon: '🐷', desc: '立即获得 4 粮，但本回合你发起的进攻战力 -1。', tone: 'food' },
 };
 
 const state = {
@@ -617,7 +623,7 @@ function renderMap() {
     <g id="mapEdges">${edgesHtml}</g>
     <g id="mapNodes">${nodesHtml}</g>`;
 
-  if (window.innerWidth <= 860 && selected && state.lastCenteredNode !== selected.id) {
+  if (selected && state.lastCenteredNode !== selected.id) {
     state.lastCenteredNode = selected.id;
     requestAnimationFrame(() => {
       const wrap = $('#mapWrap');
@@ -664,11 +670,31 @@ function buildCostFor(simPlayer, kind) {
   if (simPlayer.faction === 'pear' && simPlayer.schools.craft >= 1) cost -= 1;
   return Math.max(1, cost);
 }
+function tacticResourceGainClient(player, order) {
+  const card = player.hand?.find((item) => item.id === order.cardId);
+  if (!card) return { food: 0, energy: 0 };
+  let type = card.type;
+  if (type === 'monkey') {
+    if (!state.game?.roundStartTacticType) return { food: 1, energy: 1 };
+    type = state.game.roundStartTacticType;
+  }
+  if (type === 'pig') return { food: 4, energy: 0 };
+  if (type === 'rooster') return { food: 1, energy: 0 };
+  if (type === 'goat') {
+    return ownedNodesOf(player.id).some((node) => node.troops > 0) ? { food: 2, energy: 2 } : { food: 0, energy: 0 };
+  }
+  return { food: 0, energy: 0 };
+}
 function draftTotals(player, draft = state.draft) {
   const pivot = { ...player, schools: { ...player.schools } };
   let ap = 0, food = 0, energy = 0;
   for (const order of draft) {
-    if (order.type === 'recruit') { ap += 1; food += 2; }
+    if (order.type === 'tactic') {
+      const gain = tacticResourceGainClient(player, order);
+      food -= gain.food;
+      energy -= gain.energy;
+    }
+    else if (order.type === 'recruit') { ap += 1; food += 2; }
     else if (order.type === 'build') { ap += 1; food += buildCostFor(pivot, order.kind); }
     else if (order.type === 'move') { ap += 1; }
     else if (order.type === 'special') {
@@ -695,8 +721,8 @@ function validateDraftAddition(order, player = viewerPlayer()) {
   const game = state.game;
 
   if (order.type === 'tactic') {
-    if (state.draft.some((item) => item.type === 'tactic')) return '每回合最多打出一张战术牌。';
-    if (!player.hand?.some((card) => card.id === order.cardId)) return '这张战术牌不在你的手牌中。';
+    if (state.draft.some((item) => item.type === 'tactic')) return '每回合最多打出一张生肖牌。';
+    if (!player.hand?.some((card) => card.id === order.cardId)) return '这张生肖牌不在你的手牌中。';
   } else if (order.type === 'recruit') {
     const node = nodeById(order.nodeId);
     if (!node || node.owner !== player.id) return '只能在自己的据点招募。';
@@ -760,7 +786,7 @@ function orderDescription(order) {
   if (order.type === 'tactic') {
     const card = player?.hand?.find((item) => item.id === order.cardId);
     const meta = TACTICS[card?.type];
-    return { icon: meta?.icon || '🎴', area: '战术', text: `打出 <b>「${meta?.name || '战术牌'}」</b>：${esc(meta?.desc || '')}` };
+    return { icon: meta?.icon || '🎴', area: '生肖', text: `打出 <b>「${meta?.name || '生肖牌'}」</b>：${esc(meta?.desc || '')}` };
   }
   if (order.type === 'recruit') return { icon: '🛡️', area: '招募', text: `在 <b>${esc(node?.name)}</b> 招募 2 名兵力` };
   if (order.type === 'build') return order.kind === 'upgrade'
@@ -810,7 +836,7 @@ function renderPanel() {
       <div class="metric"><b>${ownedNodesOf(viewer.id).length}</b><small>🏰 据点</small></div>
     </div>
   </div>
-  <div class="ap-line"><span>本回合行动点 · 剩余 ${remainingAp}/${viewer.ap}</span><div class="ap-pips">${Array.from({ length: viewer.ap }, (_, i) => `<i class="ap-pip ${i < remainingAp ? 'on' : i < viewer.ap ? 'draft' : ''}"></i>`).join('')}</div></div>`;
+  <div class="ap-line" title="行动点在每回合开始时按粮食总量锁定：0–3 粮=2 点，4–7 粮=3 点，8–11 粮=4 点，12 粮以上=5 点。"><span>粮仓决定行动点 · 剩余 ${remainingAp}/${viewer.ap}</span><div class="ap-side"><div class="ap-pips">${Array.from({ length: viewer.ap }, (_, i) => `<i class="ap-pip ${i < remainingAp ? 'on' : i < viewer.ap ? 'draft' : ''}"></i>`).join('')}</div><small class="ap-next">4/8/12粮→3/4/5点</small></div></div>`;
 
   const proposalHtml = pendingForMe.length ? `<div class="proposal-stack">${pendingForMe.map((p) => {
     const from = playerById(p.from);
@@ -897,7 +923,7 @@ function renderTacticHand(viewer) {
   const hand = viewer.hand || [];
   const chosen = state.draft.find((order) => order.type === 'tactic');
   const cards = hand.map((card) => {
-    const meta = TACTICS[card.type] || { name: '战术牌', icon: '🎴', desc: '', tone: 'mind' };
+    const meta = TACTICS[card.type] || { name: '生肖牌', icon: '🎴', desc: '', tone: 'mind' };
     const played = chosen?.cardId === card.id;
     const locked = Boolean(chosen);
     return `<button type="button" class="tactic-card tone-${meta.tone} ${played ? 'played' : ''}" data-action="play-tactic" data-card="${esc(card.id)}" ${locked ? 'disabled' : ''}>
@@ -907,7 +933,7 @@ function renderTacticHand(viewer) {
     </button>`;
   }).join('');
   return `<div class="panel-section tactic-section">
-    <div class="section-title"><h3>🎴 战术手牌</h3><small>每回合抽 1 张 · 最多留 3 张 · 每回合打出 1 张</small></div>
+    <div class="section-title"><h3>🎴 十二生肖手牌</h3><small>开局 2 张 · 每回合抽 1 张 · 最多留 3 张 · 免费打出 1 张</small></div>
     <div class="tactic-hand">${cards || '<div class="no-tactic">手牌已用完，下回合会再抽一张。</div>'}</div>
   </div>`;
 }
@@ -1004,7 +1030,7 @@ function renderDraftBox(viewer, totals) {
     return `<div class="draft-item"><span class="order-icon">${d.icon}</span><span class="order-text"><b>${d.area}</b> · ${d.text}</span><button class="remove-order" title="移除指令" data-action="remove-order" data-index="${index}">×</button></div>`;
   }).join('') : '<div class="draft-empty">还没有安排指令，可以空过本回合。</div>';
   return `<div class="draft-box">
-    <div class="draft-head"><strong>本回合部署 · ${state.draft.length} 项</strong><div class="cost-strip"><span>行动点 <b>${totals.ap}</b></span><span>粮 <b>${totals.food}</b></span><span>${FACTIONS[viewer.faction].energy} <b>${totals.energy}</b></span></div></div>
+    <div class="draft-head"><strong>本回合部署 · ${state.draft.length} 项</strong><div class="cost-strip"><span>行动点 <b>${totals.ap}</b></span><span>粮 <b>${totals.food < 0 ? `+${-totals.food}` : totals.food}</b></span><span>${FACTIONS[viewer.faction].energy} <b>${totals.energy < 0 ? `+${-totals.energy}` : totals.energy}</b></span></div></div>
     <div class="draft-list">${orderItems}</div>
     <div class="submit-wrap"><button class="primary-btn" data-action="submit-orders">🔒 ${state.draft.length ? '锁定部署并结算' : '跳过本回合'}</button></div>
   </div>`;
@@ -1471,14 +1497,16 @@ function openRulesModal() {
     const f = FACTIONS[id];
     return `<div class="rule-faction f-${id}" style="--f-color:${f.color};--f-soft:${f.soft};--f-dark:${f.dark}"><span class="rule-faction-img" style="background-image:url('/assets/faction-${id}.jpg')"></span><strong>${f.name}</strong><small>${f.style}</small></div>`;
   }).join('');
+  const zodiacCards = Object.entries(TACTICS).map(([, meta]) => `<div class="rule-zodiac-card tone-${meta.tone}"><span>${meta.icon}</span><div><b>${meta.name}</b><small>${esc(meta.desc)}</small></div></div>`).join('');
   setModal(`<div class="modal-card wide">
     <div class="modal-head"><div><h2>玩法说明</h2><p>一局约 20–30 分钟。每回合同时秘密部署，随后统一结算。</p></div><button class="modal-close" data-action="close-modal">×</button></div>
     <div class="modal-body">
       <div class="rules-grid">
         <div class="rule-card"><b>🌱 前三回合：拓荒期</b><p>不能进攻玩家或发动搬运。利用这 3 回合占领无主据点、建设阵营建筑、积累能量，并派使者签协议。</p></div>
-        <div class="rule-card"><b>📜 每回合 3 个行动点</b><p>招募 2 兵、建设、升级、行军或发动特殊能力各消耗 1 点。新招募的士兵当回合只能防守，不能随军出征。</p></div>
+        <div class="rule-card"><b>📜 粮仓决定行动点</b><p>每回合开始时按粮食总量锁定行动点：0–3 粮 = 2 点，4–7 粮 = 3 点，8–11 粮 = 4 点，12 粮以上 = 5 点。行动点在当回合内固定，花粮会降低下一回合可用的行动点。</p></div>
         <div class="rule-card"><b>⚔️ 战斗与占领</b><p>进攻方必须严格高于守方防御力，平局守方获胜。关隘、王城、圣所、建筑与升级都会增加防御。</p></div>
         <div class="rule-card"><b>🕊 派遣使者</b><p>每回合可免费派 1 名使者。可提议互不侵犯（2–4 回合）、贸易（需先有互不侵犯）或正式同盟（每人限 1 位盟友）。</p></div>
+        <div class="rule-card full"><b>🎴 十二生肖手牌</b><p>开局获得 2 张，每回合抽 1 张，最多保留 3 张；每回合可免费打出 1 张。十二张牌各一张，对手只能看到你的手牌数量。生肖设定取自群像生存博弈中的性格与能力意象，牌面数值为本作原创。</p><div class="zodiac-rule-grid">${zodiacCards}</div></div>
         <div class="rule-card full"><b>🏛 如何获胜</b><p>单人连续 2 回合控制规定数量的圣所，即可取得霸权胜利。正式同盟连续 2 回合合计控制 ${state.game?.coalitionThreshold || 4} 座圣所，可共同获胜。若第 ${state.game?.maxRounds || 12} 回合结束仍无人获胜，则按据点、圣所和首都计分，同盟分数合并比较。</p></div>
         <div class="rule-card full"><b>四门各有所长</b><div class="rule-factions">${factionCards}</div></div>
       </div>
@@ -1576,7 +1604,7 @@ function openRoundSummaryModal(finishedRound, nextRound, game) {
     return `<div class="summary-player f-${player.faction} ${player.id === state.viewerId ? 'is-you' : ''} ${player.eliminated ? 'is-out' : ''}" style="--f-color:${faction.color};--f-soft:${faction.soft};--f-dark:${faction.dark}">
       <span class="summary-avatar" style="background-image:url('/assets/faction-${player.faction}.jpg')"></span>
       <div class="summary-player-main"><strong>${esc(player.name)}${player.id === state.viewerId ? ' · 你' : ''}</strong><small>${player.eliminated ? '已失去全部领地' : `${nodes} 据点 · ${sanctuaries} 圣所`}</small></div>
-      <div class="summary-res"><span>🌾 <b>${player.food}</b></span><span>⚡ <b>${player.energy}</b></span></div>
+      <div class="summary-res"><span>🌾 <b>${player.food}</b></span><span>⚡ <b>${player.energy}</b></span><span title="新回合行动点">📜 <b>${player.ap}</b></span></div>
     </div>`;
   }).join('');
   setModal(`<div class="modal-card round-summary-card">

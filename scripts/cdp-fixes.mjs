@@ -74,6 +74,16 @@ async function touchDrag(fromX, fromY, toX, toY, steps = 10) {
   }
   await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
+async function mouseDrag(fromX, fromY, toX, toY, steps = 10) {
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: fromX, y: fromY, button: 'left', buttons: 1, clickCount: 1 });
+  for (let i = 1; i <= steps; i += 1) {
+    const x = fromX + (toX - fromX) * (i / steps);
+    const y = fromY + (toY - fromY) * (i / steps);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'left', buttons: 1 });
+    await sleep(16);
+  }
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: toX, y: toY, button: 'left', buttons: 0, clickCount: 1 });
+}
 
 await send('Page.navigate', { url: 'http://localhost:4173/' });
 await waitFor(`document.querySelector('#homeName')`);
@@ -151,7 +161,7 @@ await screenshot('game-chat-mobile.png');
 await click('[data-action="switch-tab"][data-tab="orders"]');
 await waitFor(`document.querySelectorAll('.tactic-card').length === 2`);
 await click('.tactic-card');
-await waitFor(`document.querySelectorAll('.draft-item').length === 1 && document.querySelector('.draft-item')?.textContent.includes('战术')`);
+await waitFor(`document.querySelectorAll('.draft-item').length === 1 && document.querySelector('.draft-item')?.textContent.includes('生肖')`);
 const tacticState = await evaluate(`(() => ({ played: Boolean(document.querySelector('.tactic-card.played')), allLocked: [...document.querySelectorAll('.tactic-card')].every(card => card.disabled) }))()`);
 console.log('战术手牌状态:', JSON.stringify(tacticState));
 if (!tacticState.played || !tacticState.allLocked) throw new Error('战术牌打出状态不正确');
@@ -172,9 +182,28 @@ await screenshot('round-summary-mobile.png');
 
 await click('.round-summary-actions [data-action="close-modal"]');
 await waitFor(`!document.querySelector('.round-summary-card')`);
-await waitFor(`document.querySelectorAll('.tactic-card').length === 2`);
+await waitFor(`document.querySelectorAll('.tactic-card').length >= 2`);
 const nextRound = await evaluate(`({ round: document.querySelector('#roundPill')?.innerText, hand: document.querySelectorAll('.tactic-card').length })`);
 console.log('进入下一回合:', JSON.stringify(nextRound));
+
+await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false, screenWidth: 1440, screenHeight: 960 });
+await send('Emulation.setTouchEmulationEnabled', { enabled: false, maxTouchPoints: 1 });
+await sleep(450);
+const desktopBefore = await evaluate(`(() => {
+  const wrap = document.querySelector('#mapWrap');
+  wrap.scrollLeft = 0; wrap.scrollTop = 0;
+  const r = wrap.getBoundingClientRect();
+  return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), scrollWidth: wrap.scrollWidth, scrollHeight: wrap.scrollHeight, clientWidth: wrap.clientWidth, clientHeight: wrap.clientHeight };
+})()`);
+const desktopX = desktopBefore.x + Math.round(desktopBefore.w * 0.72);
+const desktopY = desktopBefore.y + Math.round(desktopBefore.h * 0.68);
+await mouseDrag(desktopX, desktopY, desktopX - 210, desktopY - 100, 12);
+await sleep(650);
+const desktopAfter = await evaluate(`(() => { const wrap = document.querySelector('#mapWrap'); return { left: Math.round(wrap.scrollLeft), top: Math.round(wrap.scrollTop) }; })()`);
+console.log('电脑端鼠标拖拽:', JSON.stringify({ before: desktopBefore, after: desktopAfter }));
+if (desktopBefore.scrollWidth <= desktopBefore.clientWidth || desktopBefore.scrollHeight <= desktopBefore.clientHeight) throw new Error('电脑端地图没有形成二维可移动范围');
+if (desktopAfter.left < 80 || desktopAfter.top < 35) throw new Error('电脑端鼠标拖拽没有同时移动横纵方向');
+await screenshot('game-desktop-zodiac.png');
 console.log('浏览器错误:', JSON.stringify(errors));
 if (errors.length) process.exitCode = 1;
 ws.close();

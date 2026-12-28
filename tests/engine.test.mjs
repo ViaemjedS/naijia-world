@@ -4,6 +4,7 @@ import {
   createGame, validateOrders, resolveRound, generateAllAIOrders, createProposal,
   respondToProposal, getNode, ownedNodes, activeTreaty, submitHumanOrders,
   dissolveAlliance, FACTIONS,
+  actionPointsForFood,
 } from '../src/engine.mjs';
 
 function seats(factions, allAI = false) {
@@ -198,28 +199,76 @@ test('玩家开局获得两张隐藏战术手牌且每回合最多打出一张',
   assert.match(result.error, /最多打出一张/);
 });
 
-test('夜袭战术牌提供进攻加成并帮助以少胜多', () => {
+test('寅虎生肖牌提供进攻加成并帮助以少胜多', () => {
   const game = createGame(seats(['dragon', 'bull']));
   game.round = 4;
   const source = getNode(game, 13);
   const target = getNode(game, 9);
-  const card = { id: 'test-raid', type: 'night_raid' };
+  const card = { id: 'test-tiger', type: 'tiger' };
   game.players[0].hand = [card];
   source.troops = 2;
   const orders = [{ type: 'tactic', cardId: card.id }, { type: 'move', from: source.id, to: target.id, troops: 2 }];
   assert.equal(validateOrders(game, 'p0', orders).ok, true);
   resolveRound(game, { p0: orders });
   assert.equal(target.owner, 'p0');
-  assert.ok(game.logs.some((entry) => entry.text.includes('夜袭')));
+  assert.ok(game.logs.some((entry) => entry.text.includes('寅虎·破阵')));
 });
 
-test('应急粮战术牌立即获得三份粮食', () => {
+test('亥猪生肖牌立即获得四份粮食', () => {
   const game = createGame(seats(['dragon', 'bull']));
   game.round = game.maxRounds;
-  game.players[0].hand = [{ id: 'test-food', type: 'emergency_food' }];
+  game.players[0].hand = [{ id: 'test-pig', type: 'pig' }];
   game.players[0].food = 2;
-  resolveRound(game, { p0: [{ type: 'tactic', cardId: 'test-food' }] });
-  assert.equal(game.players[0].food, 5);
+  resolveRound(game, { p0: [{ type: 'tactic', cardId: 'test-pig' }] });
+  assert.equal(game.players[0].food, 6);
   assert.equal(game.players[0].hand.length, 0);
-  assert.equal(game.tacticDiscard.some((card) => card.id === 'test-food'), true);
+  assert.equal(game.tacticDiscard.some((card) => card.id === 'test-pig'), true);
+});
+
+test('粮食数量按档位决定行动点', () => {
+  assert.equal(actionPointsForFood(0), 2);
+  assert.equal(actionPointsForFood(3), 2);
+  assert.equal(actionPointsForFood(4), 3);
+  assert.equal(actionPointsForFood(7), 3);
+  assert.equal(actionPointsForFood(8), 4);
+  assert.equal(actionPointsForFood(11), 4);
+  assert.equal(actionPointsForFood(12), 5);
+  assert.equal(actionPointsForFood(20), 5);
+});
+
+test('申猴生肖牌可以复制本局上一张生肖牌效果', () => {
+  const game = createGame(seats(['dragon', 'bull']));
+  game.round = game.maxRounds;
+  game.lastTacticType = 'pig';
+  game.roundStartTacticType = 'pig';
+  game.players[0].hand = [{ id: 'test-monkey', type: 'monkey' }];
+  game.players[0].food = 2;
+  resolveRound(game, { p0: [{ type: 'tactic', cardId: 'test-monkey' }] });
+  assert.equal(game.players[0].food, 6);
+  assert.ok(game.logs.some((entry) => entry.text.includes('模仿上一张生肖牌')));
+});
+
+test('卯兔生肖牌在首次失守时撤出两名守军', () => {
+  const game = createGame(seats(['dragon', 'bull']));
+  game.round = 4;
+  const source = getNode(game, 13);
+  const target = getNode(game, 9);
+  const retreatTarget = getNode(game, 15);
+  retreatTarget.owner = 'p1';
+  retreatTarget.troops = 1;
+  retreatTarget.capacity = 6;
+  target.owner = 'p1';
+  target.troops = 2;
+  source.troops = 3;
+  const card = { id: 'test-rabbit', type: 'rabbit' };
+  game.players[1].hand = [card];
+  const p1Orders = [{ type: 'tactic', cardId: card.id }];
+  assert.equal(validateOrders(game, 'p1', p1Orders).ok, true);
+  resolveRound(game, {
+    p0: [{ type: 'move', from: source.id, to: target.id, troops: 3 }],
+    p1: p1Orders,
+  });
+  assert.equal(target.owner, 'p0');
+  assert.equal(retreatTarget.troops, 3);
+  assert.ok(game.logs.some((entry) => entry.text.includes('卯兔·脱兔')));
 });

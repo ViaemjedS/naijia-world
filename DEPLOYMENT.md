@@ -2,7 +2,23 @@
 
 这个项目是单个 Node.js 进程，没有数据库和第三方依赖，使用 SSE 推送房间状态。最多约 10 人同时在线时，免费容器通常只需要 256–512 MB 内存。
 
-## 推荐：Render Free
+## 推荐：Back4App Containers（无需银行卡）
+
+Back4App Containers 的免费方案为 $0/月，不需要信用卡，包含 0.25 CPU、256 MB RAM、100 GB 流量、GitHub 自动部署和 Docker 容器。项目根目录已有 `Dockerfile`，可以直接部署。
+
+1. 打开 <https://containers.back4app.com/>，使用 GitHub 登录。
+2. 创建新的 Web Deployment App，连接 GitHub 仓库 `ViaemjedS/naijia-world`。
+3. Branch 选择 `main`，Root 保持 `/`，平台会识别根目录的 `Dockerfile`。
+4. 套餐选择 **Free**，不需要填写银行卡。
+5. 点击部署并等待状态变为运行中。应用地址可以在 **Actions → URL** 中找到。
+
+Dockerfile 已设置 `HOST=0.0.0.0`、`PORT=4173`，服务器会自动读取平台传入的 `PORT` 环境变量。若 Back4App 控制台要求手工填写端口，请填写 `4173`。
+
+免费方案位于美国区域，适合小范围测试。免费额度和资源规格可能调整，请以 Back4App 控制台与定价页当前显示为准。
+
+## 备选：Render Free
+
+> 部分新 Render 账号即使选择 Free 也可能触发付款方式验证。如果出现 Add Card 弹窗且不允许跳过，请改用上面的 Back4App Containers。
 
 Render 的免费 Web Service 可以通过 GitHub 仓库直接部署，支持 Node.js、SSE 和健康检查。仓库已包含 `render.yaml`，正常情况下不需要手工填写构建命令。
 

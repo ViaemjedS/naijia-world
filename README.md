@@ -14,7 +14,7 @@ npm start
 
 浏览器打开 <http://localhost:4173>。
 
-免费上线到公网请查看 [DEPLOYMENT.md](DEPLOYMENT.md)；仓库已包含 Render 免费蓝图和 Dockerfile。
+免费上线到公网请查看 [DEPLOYMENT.md](DEPLOYMENT.md)。推荐使用无需银行卡的 Back4App Containers；仓库同时包含 Dockerfile 和 Render 免费蓝图。
 
 - **立即试玩**：自动用 AI 补齐 2–4 人席位。
 - **真人联机**：创建房间后发送 5 位房间码或邀请链接。同一浏览器可用两个标签页分别加入，每个标签页拥有独立席位。

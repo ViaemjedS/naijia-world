@@ -1336,14 +1336,13 @@ button, .node-group, [data-action] { -webkit-tap-highlight-color: transparent; t
 @media (max-width: 860px) {
   .map-pan-tip { display: block; }
   .map-wrap {
-    overflow-x: auto;
-    overflow-y: hidden;
+    overflow: auto;
     scroll-snap-type: none;
     touch-action: none;
     overscroll-behavior: contain;
     cursor: grab;
   }
-  #mapSvg { scroll-snap-align: none; }
+  #mapSvg { width: 680px; height: 498px; min-width: 680px; max-width: none; scroll-snap-align: none; }
   .hero-visual-label, .hero-visual-card .showcase-card { backdrop-filter: none; }
   .hero-visual-label { background: rgba(14, 25, 21, 0.72); }
   .hero-visual-card .showcase-card { background: rgba(15, 25, 21, 0.78); }
@@ -1356,4 +1355,118 @@ button, .node-group, [data-action] { -webkit-tap-highlight-color: transparent; t
   .chat-composer input { padding: 9px 10px; font-size: 10px; }
   .chat-composer .primary-btn { padding: 0 12px; font-size: 9px; }
   .command-tabs button { padding-top: 7px; padding-bottom: 7px; }
+}
+
+/* Tactic hand */
+.tactic-section { margin-bottom: 10px; }
+.tactic-hand {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding: 2px 2px 7px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  scrollbar-color: #cec2aa transparent;
+}
+.tactic-card {
+  --tc: #7465bd;
+  --tc-soft: #eeeaff;
+  position: relative;
+  flex: 0 0 154px;
+  min-height: 92px;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 7px;
+  padding: 10px 8px 8px;
+  border: 1px solid color-mix(in srgb, var(--tc) 30%, #d8cebb);
+  border-radius: 14px;
+  background: linear-gradient(145deg, var(--tc-soft), #fffdf8 76%);
+  box-shadow: 0 4px 0 rgba(81, 61, 29, 0.1), 0 8px 18px rgba(72, 53, 25, 0.08);
+  text-align: left;
+  cursor: pointer;
+  scroll-snap-align: start;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+.tactic-card.tone-night { --tc: #615aa8; --tc-soft: #eeedff; }
+.tactic-card.tone-wall { --tc: #55766b; --tc-soft: #e9f3ef; }
+.tactic-card.tone-levy { --tc: #bd5d4e; --tc-soft: #ffebe6; }
+.tactic-card.tone-food { --tc: #b47a29; --tc-soft: #fff1d8; }
+.tactic-card.tone-mind { --tc: #3f8a68; --tc-soft: #e4f4ea; }
+.tactic-card.tone-gold { --tc: #9b7826; --tc-soft: #fff4c9; }
+.tactic-card:hover:not(:disabled) { transform: translateY(-2px); border-color: var(--tc); box-shadow: 0 6px 0 rgba(81, 61, 29, 0.09), 0 11px 22px rgba(72, 53, 25, 0.12); }
+.tactic-card:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+.tactic-card.played { opacity: 1; border-color: var(--tc); background: var(--tc-soft); box-shadow: inset 0 0 0 1px var(--tc); }
+.tactic-card-icon {
+  width: 32px; height: 32px; display: grid; place-items: center; border-radius: 10px;
+  background: rgba(255,255,255,0.8); font-size: 18px; border: 1px solid rgba(255,255,255,0.9);
+}
+.tactic-card-copy { min-width: 0; padding-top: 1px; }
+.tactic-card-copy strong { display: block; color: var(--tc); font-family: var(--display); font-size: 16px; line-height: 1; }
+.tactic-card-copy small { display: block; margin-top: 4px; color: var(--ink-soft); font-size: 7px; line-height: 1.4; }
+.tactic-card-tag { position: absolute; top: 6px; right: 7px; padding: 2px 5px; border-radius: 999px; background: rgba(255,255,255,0.74); color: var(--tc); font-size: 6px; font-weight: 900; }
+.no-tactic { padding: 14px 10px; color: var(--ink-faint); font-size: 9px; text-align: center; }
+
+/* Clear between-round report */
+.round-summary-card { width: min(680px, 100%); overflow-y: auto; }
+.round-summary-banner {
+  position: relative; display: flex; align-items: center; gap: 16px; padding: 22px 24px;
+  background: radial-gradient(circle at 90% 0%, rgba(230,167,53,0.22), transparent 40%), linear-gradient(135deg, #fff5d8, #eef6e9);
+  border-bottom: 1px solid #dfd3b9; overflow: hidden;
+}
+.round-summary-stamp {
+  flex: 0 0 76px; width: 76px; height: 76px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  border-radius: 22px; background: var(--ink); color: #fff3ca; box-shadow: 0 6px 0 #13221b, 0 14px 28px rgba(38, 52, 44, 0.22); transform: rotate(-4deg);
+}
+.round-summary-stamp small { font-size: 7px; font-weight: 900; letter-spacing: 0.16em; opacity: 0.62; }
+.round-summary-stamp strong { font-family: var(--display); font-size: 35px; line-height: 1; }
+.round-summary-banner h2 { margin: 4px 0 4px; font-family: var(--display); font-size: 32px; line-height: 1.1; }
+.round-summary-banner p { margin: 0; color: var(--ink-soft); font-size: 10px; line-height: 1.55; }
+.round-summary-body { padding: 15px 22px 20px; }
+.summary-players { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-bottom: 14px; }
+.summary-player {
+  display: flex; align-items: center; gap: 7px; padding: 7px 9px; border-radius: 13px;
+  background: var(--f-soft); border: 1px solid color-mix(in srgb, var(--f-color) 32%, #d8cfbd);
+}
+.summary-player.is-you { box-shadow: inset 0 0 0 2px var(--f-color); }
+.summary-player.is-out { opacity: 0.45; filter: grayscale(0.7); }
+.summary-avatar { flex: 0 0 33px; width: 33px; height: 33px; border-radius: 10px; background-size: cover; background-position: 50% 23%; border: 2px solid rgba(255,255,255,0.76); box-shadow: 0 3px 8px rgba(53,38,15,0.14); }
+.summary-player.f-pear .summary-avatar { background-position: 50% 44%; }
+.summary-player.f-rat .summary-avatar { background-position: 50% 30%; }
+.summary-player.f-bull .summary-avatar { background-position: 50% 21%; }
+.summary-player-main { flex: 1; min-width: 0; }
+.summary-player-main strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; color: var(--f-dark); }
+.summary-player-main small { display: block; margin-top: 2px; font-size: 7px; color: var(--f-dark); opacity: 0.72; white-space: nowrap; }
+.summary-res { display: flex; flex-direction: column; gap: 1px; font-size: 7px; color: var(--f-dark); white-space: nowrap; }
+.summary-res b { font-size: 9px; }
+.summary-section-title { display: flex; justify-content: space-between; align-items: center; margin: 0 2px 7px; color: var(--ink-soft); font-size: 9px; font-weight: 800; }
+.summary-section-title small { color: var(--ink-faint); font-size: 7px; font-weight: 500; }
+.round-summary-events { max-height: 225px; overflow-y: auto; display: grid; gap: 6px; padding: 1px 2px 1px 1px; margin-bottom: 14px; scrollbar-width: thin; scrollbar-color: #cec2aa transparent; }
+.round-summary-events .log-entry { font-size: 9px; }
+.summary-empty { padding: 17px 12px; border-radius: 12px; background: #f3ede0; color: var(--ink-faint); font-size: 9px; line-height: 1.65; text-align: center; }
+.round-summary-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.round-summary-actions > span { color: var(--ink-faint); font-size: 8px; }
+.round-summary-actions .primary-btn { padding: 11px 18px; white-space: nowrap; }
+
+@media (max-width: 860px) {
+  .tactic-card { flex-basis: 142px; min-height: 87px; padding: 9px 7px 7px; }
+  .tactic-card-copy strong { font-size: 15px; }
+  .tactic-card-copy small { font-size: 7px; }
+  .round-summary-banner { padding: 16px 15px; gap: 11px; }
+  .round-summary-stamp { flex-basis: 60px; width: 60px; height: 60px; border-radius: 17px; box-shadow: 0 5px 0 #13221b; }
+  .round-summary-stamp strong { font-size: 28px; }
+  .round-summary-banner h2 { font-size: 24px; }
+  .round-summary-banner p { font-size: 9px; }
+  .round-summary-body { padding: 12px 12px 15px; }
+  .summary-players { gap: 5px; margin-bottom: 11px; }
+  .summary-player { padding: 6px 6px; gap: 5px; border-radius: 11px; }
+  .summary-avatar { flex-basis: 28px; width: 28px; height: 28px; border-radius: 8px; }
+  .summary-player-main strong { font-size: 8px; }
+  .summary-player-main small { font-size: 6px; }
+  .summary-res { font-size: 6px; }
+  .summary-res b { font-size: 8px; }
+  .round-summary-events { max-height: 170px; }
+  .round-summary-actions { flex-direction: column; align-items: stretch; gap: 8px; }
+  .round-summary-actions > span { text-align: center; }
+  .round-summary-actions .primary-btn { width: 100%; }
 }

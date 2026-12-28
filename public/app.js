@@ -16,6 +16,14 @@ const NODE_GLYPHS = { sanctuary: '圣', granary: '粮', pass: '关', village: '�
 const FACTION_SEALS = { dragon: '奶', bull: '牛', rat: '鼠', pear: '梨' };
 const TREATY_NAMES = { nap: '互不侵犯', trade: '贸易协定', alliance: '正式同盟' };
 const NPC_ORDER = { nap: 6, alliance: 9 };
+const TACTICS = {
+  night_raid: { name: '夜袭', icon: '🌙', desc: '本回合你发起的每次进攻战力 +2。', tone: 'night' },
+  iron_wall: { name: '铁壁', icon: '🛡️', desc: '本回合你的所有据点防御力 +2。', tone: 'wall' },
+  conscription: { name: '征兵令', icon: '🚩', desc: '兵力最少且未满员的己方据点获得 2 名守军。', tone: 'levy' },
+  emergency_food: { name: '应急粮', icon: '🍞', desc: '立即获得 3 份粮食。', tone: 'food' },
+  strategy: { name: '奇谋', icon: '💡', desc: '立即获得 1 点阵营能量。', tone: 'mind' },
+  plunder: { name: '掠夺', icon: '💰', desc: '本回合首次攻占敌方据点，额外获得 2 粮与 1 点能量。', tone: 'gold' },
+};
 
 const state = {
   clientId: '', name: '', homeCount: 3,
@@ -28,8 +36,9 @@ const state = {
 };
 
 const mapPan = {
-  pointerId: null, startX: 0, startY: 0, startScroll: 0, lastX: 0, lastTime: 0,
-  velocity: 0, dragging: false, raf: 0, pendingX: null, inertiaRaf: 0,
+  pointerId: null, startX: 0, startY: 0, startScrollX: 0, startScrollY: 0,
+  lastX: 0, lastY: 0, lastTime: 0, velocityX: 0, velocityY: 0,
+  dragging: false, moved: false, raf: 0, pendingX: null, pendingY: null, inertiaRaf: 0,
 };
 let suppressMapClickUntil = 0;
 
@@ -132,12 +141,13 @@ function closeModal({ fromButton = false } = {}) {
 }
 
 function ensureFreshGameDraft(nextGame, previousGame) {
-  if (!nextGame) return;
+  if (!nextGame) return null;
+  let roundSummary = null;
   const key = `${state.room.id}:${nextGame.round}:${nextGame.status}`;
   if (state.gameKey === key) {
     const viewer = nextGame.players.find((p) => p.id === state.viewerId);
     if (viewer?.submitted && state.draft.length) state.draft = [];
-    return;
+    return null;
   }
   const previousKey = state.gameKey;
   state.gameKey = key;
@@ -153,8 +163,9 @@ function ensureFreshGameDraft(nextGame, previousGame) {
   }
   const sameMatch = previousGame && previousKey?.startsWith(`${state.room.id}:`);
   if (nextGame.status === 'playing' && sameMatch && nextGame.round > (previousGame.round || 0)) {
-    showRoundSplash(`第 ${nextGame.round} 回合`);
+    roundSummary = { finishedRound: previousGame.round, nextRound: nextGame.round };
   }
+  return roundSummary;
 }
 
 function applyServerState(data) {
@@ -194,6 +205,7 @@ function applyServerState(data) {
   state.game = data.game;
   state.name = data.room.members?.find((m) => m.id === state.viewerId)?.name || state.name;
   connectEvents(state.room.id);
+  if (state.modalName && state.modalName !== 'result') closeModal();
 
   if (state.room.status === 'lobby' || !state.game) {
     state.screen = 'lobby';
@@ -206,10 +218,12 @@ function applyServerState(data) {
   } else {
     state.screen = 'game';
     if (state.activeTab === 'chat') state.unreadChat = 0;
-    ensureFreshGameDraft(state.game, previousGame);
+    const roundSummary = ensureFreshGameDraft(state.game, previousGame);
     renderGame();
     if (state.game.status === 'finished' && !state.resultDismissed && state.modalName !== 'result' && !state.modalName) {
       openResultModal();
+    } else if (roundSummary && !state.modalName) {
+      openRoundSummaryModal(roundSummary.finishedRound, roundSummary.nextRound, state.game);
     }
   }
   switchScreen();
@@ -608,9 +622,11 @@ function renderMap() {
     requestAnimationFrame(() => {
       const wrap = $('#mapWrap');
       if (!wrap) return;
-      const maxScroll = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
-      const target = clamp((selected.x / 900) * wrap.scrollWidth - wrap.clientWidth / 2, 0, maxScroll);
-      wrap.scrollTo({ left: target, behavior: 'smooth' });
+      const maxScrollX = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
+      const maxScrollY = Math.max(0, wrap.scrollHeight - wrap.clientHeight);
+      const targetX = clamp((selected.x / 900) * wrap.scrollWidth - wrap.clientWidth / 2, 0, maxScrollX);
+      const targetY = clamp((selected.y / 660) * wrap.scrollHeight - wrap.clientHeight / 2, 0, maxScrollY);
+      wrap.scrollTo({ left: targetX, top: targetY, behavior: 'smooth' });
     });
   }
 
@@ -678,7 +694,10 @@ function validateDraftAddition(order, player = viewerPlayer()) {
   if (totals.energy > player.energy) return `${FACTIONS[player.faction].energy}不足，需要 ${totals.energy}，当前只有 ${player.energy}。`;
   const game = state.game;
 
-  if (order.type === 'recruit') {
+  if (order.type === 'tactic') {
+    if (state.draft.some((item) => item.type === 'tactic')) return '每回合最多打出一张战术牌。';
+    if (!player.hand?.some((card) => card.id === order.cardId)) return '这张战术牌不在你的手牌中。';
+  } else if (order.type === 'recruit') {
     const node = nodeById(order.nodeId);
     if (!node || node.owner !== player.id) return '只能在自己的据点招募。';
     if (node.troops + 2 > node.capacity) return `${node.name} 的驻军容量不足。`;
@@ -738,6 +757,11 @@ function orderDescription(order) {
   const to = order.to !== undefined ? nodeById(order.to) : null;
   const node = order.nodeId !== undefined ? nodeById(order.nodeId) : null;
   const player = viewerPlayer();
+  if (order.type === 'tactic') {
+    const card = player?.hand?.find((item) => item.id === order.cardId);
+    const meta = TACTICS[card?.type];
+    return { icon: meta?.icon || '🎴', area: '战术', text: `打出 <b>「${meta?.name || '战术牌'}」</b>：${esc(meta?.desc || '')}` };
+  }
   if (order.type === 'recruit') return { icon: '🛡️', area: '招募', text: `在 <b>${esc(node?.name)}</b> 招募 2 名兵力` };
   if (order.type === 'build') return order.kind === 'upgrade'
     ? { icon: '🏘️', area: '建设', text: `将 <b>${esc(node?.name)}</b> 升级为城镇` }
@@ -843,6 +867,7 @@ function renderOrdersTab(viewer, totals) {
   const selected = state.selectedNode !== null ? nodeById(state.selectedNode) : null;
   const ownSelected = selected?.owner === viewer.id;
   let html = '';
+  html += renderTacticHand(viewer);
 
   if (!selected) {
     html += `<div class="empty-guide"><span class="guide-icon">👆</span><strong>选择一座己方据点</strong><p>点击地图上的高亮据点，可招募、建设、行军或发动阵营专属能力。</p></div>`;
@@ -866,6 +891,25 @@ function renderOrdersTab(viewer, totals) {
   if (viewer.faction === 'pear') html += renderResearchCards(viewer, totals);
   html += renderDraftBox(viewer, totals);
   return html;
+}
+
+function renderTacticHand(viewer) {
+  const hand = viewer.hand || [];
+  const chosen = state.draft.find((order) => order.type === 'tactic');
+  const cards = hand.map((card) => {
+    const meta = TACTICS[card.type] || { name: '战术牌', icon: '🎴', desc: '', tone: 'mind' };
+    const played = chosen?.cardId === card.id;
+    const locked = Boolean(chosen);
+    return `<button type="button" class="tactic-card tone-${meta.tone} ${played ? 'played' : ''}" data-action="play-tactic" data-card="${esc(card.id)}" ${locked ? 'disabled' : ''}>
+      <span class="tactic-card-icon">${meta.icon}</span>
+      <span class="tactic-card-copy"><strong>${meta.name}</strong><small>${esc(meta.desc)}</small></span>
+      <span class="tactic-card-tag">${played ? '已打出' : '0 行动点'}</span>
+    </button>`;
+  }).join('');
+  return `<div class="panel-section tactic-section">
+    <div class="section-title"><h3>🎴 战术手牌</h3><small>每回合抽 1 张 · 最多留 3 张 · 每回合打出 1 张</small></div>
+    <div class="tactic-hand">${cards || '<div class="no-tactic">手牌已用完，下回合会再抽一张。</div>'}</div>
+  </div>`;
 }
 
 function hasDragonNurtureTarget(node) {
@@ -1065,31 +1109,39 @@ function renderRealmTab(pendingHtml = '') {
 
 // ---------- Map interactions & troop picker ----------
 
-function scheduleMapPan(wrap, clientX) {
+function scheduleMapPan(wrap, clientX, clientY) {
   mapPan.pendingX = clientX;
+  mapPan.pendingY = clientY;
   if (mapPan.raf) return;
   mapPan.raf = requestAnimationFrame(() => {
     mapPan.raf = 0;
-    if (mapPan.pendingX === null) return;
-    wrap.scrollLeft = mapPan.startScroll - (mapPan.pendingX - mapPan.startX);
+    if (mapPan.pendingX === null || mapPan.pendingY === null) return;
+    wrap.scrollLeft = mapPan.startScrollX - (mapPan.pendingX - mapPan.startX);
+    wrap.scrollTop = mapPan.startScrollY - (mapPan.pendingY - mapPan.startY);
   });
 }
 
 function startMapInertia(wrap) {
   cancelAnimationFrame(mapPan.inertiaRaf);
-  let velocity = clamp(mapPan.velocity, -3.2, 3.2);
-  if (Math.abs(velocity) < 0.04) return;
+  let velocityX = clamp(mapPan.velocityX, -3.2, 3.2);
+  let velocityY = clamp(mapPan.velocityY, -3.2, 3.2);
+  if (Math.abs(velocityX) < 0.04 && Math.abs(velocityY) < 0.04) return;
   let lastTime = performance.now();
   const step = (now) => {
     const dt = Math.min(32, now - lastTime);
     lastTime = now;
-    const before = wrap.scrollLeft;
-    const max = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
-    const next = clamp(before + velocity * dt, 0, max);
-    wrap.scrollLeft = next;
-    if ((next <= 0 && velocity < 0) || (next >= max && velocity > 0)) velocity = 0;
-    velocity *= Math.pow(0.93, dt / 16.67);
-    if (Math.abs(velocity) > 0.025) mapPan.inertiaRaf = requestAnimationFrame(step);
+    const maxX = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
+    const maxY = Math.max(0, wrap.scrollHeight - wrap.clientHeight);
+    const nextX = clamp(wrap.scrollLeft + velocityX * dt, 0, maxX);
+    const nextY = clamp(wrap.scrollTop + velocityY * dt, 0, maxY);
+    wrap.scrollLeft = nextX;
+    wrap.scrollTop = nextY;
+    if ((nextX <= 0 && velocityX < 0) || (nextX >= maxX && velocityX > 0)) velocityX = 0;
+    if ((nextY <= 0 && velocityY < 0) || (nextY >= maxY && velocityY > 0)) velocityY = 0;
+    const friction = Math.pow(0.93, dt / 16.67);
+    velocityX *= friction;
+    velocityY *= friction;
+    if (Math.abs(velocityX) > 0.025 || Math.abs(velocityY) > 0.025) mapPan.inertiaRaf = requestAnimationFrame(step);
   };
   mapPan.inertiaRaf = requestAnimationFrame(step);
 }
@@ -1102,18 +1154,22 @@ function initMapPan() {
   wrap.addEventListener('pointerdown', (event) => {
     if (event.target.closest('#troopPicker')) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
-    if (wrap.scrollWidth <= wrap.clientWidth + 1) return;
+    if (wrap.scrollWidth <= wrap.clientWidth + 1 && wrap.scrollHeight <= wrap.clientHeight + 1) return;
     cancelAnimationFrame(mapPan.raf);
     cancelAnimationFrame(mapPan.inertiaRaf);
-    // Setting scrollLeft to itself cancels an in-progress programmatic smooth scroll.
+    // Setting scroll positions to themselves cancels an in-progress smooth scroll.
     wrap.scrollLeft = wrap.scrollLeft;
+    wrap.scrollTop = wrap.scrollTop;
     mapPan.pointerId = event.pointerId;
     mapPan.startX = event.clientX;
     mapPan.startY = event.clientY;
     mapPan.lastX = event.clientX;
-    mapPan.startScroll = wrap.scrollLeft;
+    mapPan.lastY = event.clientY;
+    mapPan.startScrollX = wrap.scrollLeft;
+    mapPan.startScrollY = wrap.scrollTop;
     mapPan.lastTime = performance.now();
-    mapPan.velocity = 0;
+    mapPan.velocityX = 0;
+    mapPan.velocityY = 0;
     mapPan.dragging = false;
     mapPan.moved = false;
   }, { passive: true });
@@ -1125,22 +1181,22 @@ function initMapPan() {
     if (!mapPan.moved) {
       if (Math.max(Math.abs(dx), Math.abs(dy)) < 6) return;
       mapPan.moved = true;
-      if (Math.abs(dx) >= Math.abs(dy) * 0.55) {
-        mapPan.dragging = true;
-        wrap.classList.add('is-dragging');
-        try { wrap.setPointerCapture(event.pointerId); } catch { /* older browser */ }
-      }
+      mapPan.dragging = true;
+      wrap.classList.add('is-dragging');
+      try { wrap.setPointerCapture(event.pointerId); } catch { /* older browser */ }
     }
     if (!mapPan.dragging) return;
     event.preventDefault();
     const now = performance.now();
     const dt = now - mapPan.lastTime;
     if (dt > 0) {
-      mapPan.velocity = (mapPan.lastX - event.clientX) / dt;
+      mapPan.velocityX = (mapPan.lastX - event.clientX) / dt;
+      mapPan.velocityY = (mapPan.lastY - event.clientY) / dt;
       mapPan.lastX = event.clientX;
+      mapPan.lastY = event.clientY;
       mapPan.lastTime = now;
     }
-    scheduleMapPan(wrap, event.clientX);
+    scheduleMapPan(wrap, event.clientX, event.clientY);
   }, { passive: false });
 
   const finishPan = (event, allowInertia) => {
@@ -1150,13 +1206,14 @@ function initMapPan() {
     if (wasMoved) suppressMapClickUntil = performance.now() + 360;
     wrap.classList.remove('is-dragging');
     if (wasDragging && allowInertia) {
-      if (performance.now() - mapPan.lastTime > 90) mapPan.velocity = 0;
+      if (performance.now() - mapPan.lastTime > 90) { mapPan.velocityX = 0; mapPan.velocityY = 0; }
       startMapInertia(wrap);
     }
     mapPan.pointerId = null;
     mapPan.dragging = false;
     mapPan.moved = false;
     mapPan.pendingX = null;
+    mapPan.pendingY = null;
     cancelAnimationFrame(mapPan.raf);
     mapPan.raf = 0;
   };
@@ -1334,6 +1391,7 @@ async function handleAction(action, el, event) {
     case 'add-upgrade': tryAddOrder({ type: 'build', nodeId: Number(el.dataset.node), kind: 'upgrade' }); break;
     case 'add-charge': tryAddOrder({ type: 'special', kind: 'charge', nodeId: Number(el.dataset.node) }); break;
     case 'add-research': tryAddOrder({ type: 'special', kind: 'research', school: el.dataset.school }); break;
+    case 'play-tactic': tryAddOrder({ type: 'tactic', cardId: el.dataset.card }); break;
     case 'quick-research': state.activeTab = 'orders'; showToast('请在「流派研习」区域选择要研究的流派。'); renderPanel(); break;
     case 'begin-move': {
       const node = nodeById(el.dataset.node);
@@ -1504,6 +1562,35 @@ function openGameMenu() {
       <button class="menu-item danger" data-action="leave-room"><span>🚪 返回首页</span><span>离开</span></button>
     </div></div>
   </div>`, 'menu');
+}
+
+function openRoundSummaryModal(finishedRound, nextRound, game) {
+  const entries = game.logs.filter((entry) => entry.round === finishedRound && entry.type !== 'round' && !entry.text.includes('回合开始')).slice(-12);
+  const eventsHtml = entries.length
+    ? entries.map((entry) => `<div class="log-entry ${entry.type}"><span class="log-round-tag">R${entry.round}</span>${esc(entry.text)}</div>`).join('')
+    : '<div class="summary-empty">本回合各方较为克制，没有发生战斗或建设。新回合收入已经到账。</div>';
+  const playersHtml = game.players.map((player) => {
+    const faction = FACTIONS[player.faction];
+    const nodes = ownedNodesOf(player.id).length;
+    const sanctuaries = sanctuaryCountOf(player.id);
+    return `<div class="summary-player f-${player.faction} ${player.id === state.viewerId ? 'is-you' : ''} ${player.eliminated ? 'is-out' : ''}" style="--f-color:${faction.color};--f-soft:${faction.soft};--f-dark:${faction.dark}">
+      <span class="summary-avatar" style="background-image:url('/assets/faction-${player.faction}.jpg')"></span>
+      <div class="summary-player-main"><strong>${esc(player.name)}${player.id === state.viewerId ? ' · 你' : ''}</strong><small>${player.eliminated ? '已失去全部领地' : `${nodes} 据点 · ${sanctuaries} 圣所`}</small></div>
+      <div class="summary-res"><span>🌾 <b>${player.food}</b></span><span>⚡ <b>${player.energy}</b></span></div>
+    </div>`;
+  }).join('');
+  setModal(`<div class="modal-card round-summary-card">
+    <div class="round-summary-banner">
+      <div class="round-summary-stamp"><small>ROUND</small><strong>${finishedRound}</strong></div>
+      <div><span class="result-kicker">部署公开 · 战斗结算完成</span><h2>第 ${finishedRound} 回合结束</h2><p>新的收入已经到账，请根据战报重新部署第 ${nextRound} 回合。</p></div>
+    </div>
+    <div class="round-summary-body">
+      <div class="summary-players">${playersHtml}</div>
+      <div class="summary-section-title"><span>本回合发生了什么</span><small>${entries.length} 条记录</small></div>
+      <div class="round-summary-events">${eventsHtml}</div>
+      <div class="round-summary-actions"><span>第 ${nextRound} 回合地图与手牌已刷新</span><button class="primary-btn" data-action="close-modal">进入第 ${nextRound} 回合 →</button></div>
+    </div>
+  </div>`, 'round-summary');
 }
 
 function openResultModal() {

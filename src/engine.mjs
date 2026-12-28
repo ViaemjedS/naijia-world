@@ -32,6 +32,16 @@ const BUILD_COST = { dragon: 2, bull: 2, rat: 2, pear: 3 };
 const SCHOOL_NAMES = { farm: '农桑', craft: '匠作', diplomacy: '合纵' };
 const TREATY_NAMES = { nap: '互不侵犯', trade: '贸易协定', alliance: '正式同盟' };
 
+export const TACTICS = {
+  night_raid: { name: '夜袭', icon: '🌙', desc: '本回合你发起的每次进攻战力 +2。' },
+  iron_wall: { name: '铁壁', icon: '🛡️', desc: '本回合你的所有据点防御力 +2。' },
+  conscription: { name: '征兵令', icon: '🚩', desc: '在兵力最少且未满员的己方据点获得 2 名守军。' },
+  emergency_food: { name: '应急粮', icon: '🍞', desc: '立即获得 3 份粮食。' },
+  strategy: { name: '奇谋', icon: '💡', desc: '立即获得 1 点阵营能量。' },
+  plunder: { name: '掠夺', icon: '💰', desc: '本回合首次攻占敌方据点时，额外获得 2 粮与 1 点能量。' },
+};
+const TACTIC_TYPES = Object.keys(TACTICS);
+
 const NODE_META = [
   ['center', '万象圣所', 'sanctuary'],
   ['n_sanct', '晨星圣所', 'sanctuary'],
@@ -169,7 +179,33 @@ function makePlayer(seat) {
     sanctuaryStreak: 0,
     stats: { stolen: 0, defended: 0, captured: 0, built: 0 },
     aiProposalsMade: 0,
+    hand: [],
   };
+}
+
+function nextRandom(game) {
+  game.rngState = (Math.imul(game.rngState || 0x9e3779b9, 1664525) + 1013904223) >>> 0;
+  return game.rngState / 4294967296;
+}
+
+function shuffleCards(game, cards) {
+  for (let i = cards.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(nextRandom(game) * (i + 1));
+    [cards[i], cards[j]] = [cards[j], cards[i]];
+  }
+  return cards;
+}
+
+function drawTacticCards(game, player, count) {
+  player.hand ||= [];
+  for (let draw = 0; draw < count && player.hand.length < 3; draw += 1) {
+    if (!game.tacticDeck?.length) {
+      if (!game.tacticDiscard?.length) return;
+      game.tacticDeck = shuffleCards(game, game.tacticDiscard.splice(0));
+    }
+    const card = game.tacticDeck.pop();
+    if (card) player.hand.push(card);
+  }
 }
 
 export function createGame(seats) {
@@ -194,7 +230,16 @@ export function createGame(seats) {
     status: 'playing',
     roundBuffs: {},
     aiProposalRound: 0,
+    tacticDeck: [],
+    tacticDiscard: [],
+    cardSeq: 0,
+    rngState: (Date.now() ^ 0x9e3779b9) >>> 0,
   };
+  game.tacticDeck = [];
+  for (const type of TACTIC_TYPES) {
+    for (let copy = 0; copy < 2; copy += 1) game.tacticDeck.push({ id: `card-${++game.cardSeq}`, type });
+  }
+  shuffleCards(game, game.tacticDeck);
   addLog(game, 'system', `第 1 回合开始。前 ${PEACE_ROUNDS} 回合为拓荒期，不能进攻其他玩家。`);
   startRound(game, true);
   generateAIDiplomacy(game);
@@ -352,6 +397,8 @@ function startRound(game, initial = false) {
     if (player.isAI) player.submitted = true;
   }
 
+  for (const player of activePlayers(game)) drawTacticCards(game, player, initial ? 2 : 1);
+
   if (!initial) addLog(game, 'round', `第 ${game.round} 回合开始，新的收入已经到账。`);
 }
 
@@ -377,6 +424,7 @@ export function buildCost(player, kind) {
 }
 
 function orderCost(player, order) {
+  if (order.type === 'tactic') return { ap: 0, food: 0, energy: 0 };
   if (order.type === 'recruit') return { ap: 1, food: 2, energy: 0 };
   if (order.type === 'build') return { ap: 1, food: buildCost(player, order.kind), energy: 0 };
   if (order.type === 'move') return { ap: 1, food: 0, energy: 0 };
@@ -387,6 +435,36 @@ function orderCost(player, order) {
     if (player.faction === 'pear') return { ap: 1, food: 0, energy: researchCost(player.schools[order.school] ?? 0) };
   }
   return { ap: 99, food: 99, energy: 99 };
+}
+
+function applyTacticCard(game, player, card) {
+  const meta = TACTICS[card.type];
+  if (!meta) return;
+  if (card.type === 'night_raid') {
+    game.roundBuffs[`tactic:raid:${player.id}`] = true;
+    addLog(game, 'faction', `🌙 ${player.name} 打出战术牌「夜袭」，本回合进攻战力 +2。`);
+  } else if (card.type === 'iron_wall') {
+    game.roundBuffs[`tactic:wall:${player.id}`] = true;
+    addLog(game, 'faction', `🛡 ${player.name} 打出战术牌「铁壁」，本回合全部据点防御 +2。`);
+  } else if (card.type === 'conscription') {
+    const candidates = ownedNodes(game, player.id).filter((node) => node.troops < node.capacity);
+    const node = candidates.sort((a, b) => a.troops - b.troops || a.id - b.id)[0];
+    if (node) {
+      const added = Math.min(2, node.capacity - node.troops);
+      node.troops += added;
+      node.newGuard = (node.newGuard || 0) + added;
+      addLog(game, 'faction', `🚩 ${player.name} 打出「征兵令」，${node.name} 获得 ${added} 名守军。`);
+    }
+  } else if (card.type === 'emergency_food') {
+    player.food = clamp(player.food + 3, 0, 20);
+    addLog(game, 'faction', `🍞 ${player.name} 打出「应急粮」，立即获得 3 份粮食。`);
+  } else if (card.type === 'strategy') {
+    player.energy = clamp(player.energy + 1, 0, 10);
+    addLog(game, 'faction', `💡 ${player.name} 打出「奇谋」，立即获得 1 点${FACTIONS[player.faction].energy}。`);
+  } else if (card.type === 'plunder') {
+    game.roundBuffs[`tactic:plunder:${player.id}`] = true;
+    addLog(game, 'faction', `💰 ${player.name} 打出战术牌「掠夺」，本回合首次攻占敌方据点将获得额外资源。`);
+  }
 }
 
 export function validateOrders(game, playerId, rawOrders) {
@@ -403,6 +481,7 @@ export function validateOrders(game, playerId, rawOrders) {
   const outbound = new Map();
   const buildsOnNode = new Set();
   let nurtureCount = 0;
+  let tacticCount = 0;
   const pivot = { ...player, schools: { ...player.schools } };
 
   for (const raw of rawOrders) {
@@ -415,7 +494,11 @@ export function validateOrders(game, playerId, rawOrders) {
     foodUsed += cost.food;
     energyUsed += cost.energy;
 
-    if (order.type === 'recruit') {
+    if (order.type === 'tactic') {
+      tacticCount += 1;
+      if (tacticCount > 1) return { ok: false, error: '每回合最多打出一张战术牌。' };
+      if (!player.hand?.some((card) => card.id === order.cardId)) return { ok: false, error: '这张战术牌不在你的手牌中。' };
+    } else if (order.type === 'recruit') {
       const node = getNode(game, nodeId);
       if (!node || node.owner !== playerId) return { ok: false, error: '只能在己方据点招募。' };
       if (node.troops + 2 > node.capacity) return { ok: false, error: `${node.name} 的驻军容量不足。` };
@@ -533,12 +616,15 @@ function resolveAttack(game, targetId, attacks) {
   const defender = defenderId ? getPlayer(game, defenderId) : null;
   let defenderTroops = node.troops;
   let defenderBonus = nodeDefenseBonus(game, node);
+  if (defender && game.roundBuffs?.[`tactic:wall:${defender.id}`]) defenderBonus += 2;
 
   let totalAttackTroops = attacks.reduce((sum, a) => sum + a.troops, 0);
   let attackerPower = totalAttackTroops;
   for (const attack of attacks) {
     if (game.roundBuffs?.[`bull:${attack.from}`] && getPlayer(game, attack.playerId)?.faction === 'bull') attackerPower += 3;
   }
+  const raidCount = new Set(attacks.filter((attack) => game.roundBuffs?.[`tactic:raid:${attack.playerId}`]).map((attack) => attack.playerId)).size;
+  attackerPower += raidCount * 2;
   const defenderPower = defenderTroops + defenderBonus;
 
   const defenderLabel = defender ? `${defender.name}（${FACTIONS[defender.faction].name}）` : '中立守军';
@@ -561,6 +647,17 @@ function resolveAttack(game, targetId, attacks) {
     if (oldOwner && oldOwner !== main.playerId) {
       addLog(game, 'battle', `🏴 ${playerName(game, main.playerId)} 攻占了 ${node.name}，${playerName(game, oldOwner)} 失去该据点。`);
       if (defender) defender.sanctuaryStreak = 0;
+      const plunderKey = `tactic:plunder:${main.playerId}`;
+      const plunderUsedKey = `tactic:plunder-used:${main.playerId}`;
+      if (game.roundBuffs?.[plunderKey] && !game.roundBuffs?.[plunderUsedKey]) {
+        const plunderer = getPlayer(game, main.playerId);
+        if (plunderer) {
+          game.roundBuffs[plunderUsedKey] = true;
+          plunderer.food = clamp(plunderer.food + 2, 0, 20);
+          plunderer.energy = clamp(plunderer.energy + 1, 0, 10);
+          addLog(game, 'faction', `💰 ${plunderer.name} 触发「掠夺」，从 ${node.name} 额外获得 2 粮与 1 点${FACTIONS[plunderer.faction].energy}。`);
+        }
+      }
     } else {
       addLog(game, 'battle', `🏴 ${playerName(game, main.playerId)} 占领了中立据点 ${node.name}。`);
     }
@@ -604,7 +701,17 @@ export function resolveRound(game, ordersByPlayer) {
     const cost = orderCost(player, order);
     if (player.ap < cost.ap || player.food < cost.food || player.energy < cost.energy) continue;
 
-    if (order.type === 'recruit') {
+    if (order.type === 'tactic') {
+      const marker = `tactic-used:${player.id}`;
+      if (game.roundBuffs[marker]) continue;
+      const cardIndex = player.hand?.findIndex((card) => card.id === order.cardId) ?? -1;
+      if (cardIndex < 0) continue;
+      const [card] = player.hand.splice(cardIndex, 1);
+      game.roundBuffs[marker] = true;
+      game.tacticDiscard ||= [];
+      game.tacticDiscard.push(card);
+      applyTacticCard(game, player, card);
+    } else if (order.type === 'recruit') {
       const node = game.nodes[order.nodeId];
       if (!node || node.owner !== player.id || node.troops + 2 > node.capacity) continue;
       player.ap -= cost.ap; player.food -= cost.food;
@@ -1126,6 +1233,28 @@ function generateAIOrdersMutable(game, playerId) {
     orders.push({ type: 'move', from: source.id, to: target.id, troops });
     return true;
   };
+
+  if (player.hand?.length) {
+    const hostileNeighbour = owned().some((node) => node.edges.some((id) => {
+      const target = game.nodes[id];
+      return target.owner && target.owner !== playerId && game.round > game.peaceRounds && !treatyBlocks(game, playerId, target.owner);
+    }));
+    const scores = {
+      night_raid: hostileNeighbour ? 7 : 1,
+      iron_wall: hostileNeighbour ? 6 : 2,
+      conscription: 4,
+      emergency_food: food < 5 ? 7 : 2,
+      strategy: energy < 3 ? 6 : 2,
+      plunder: hostileNeighbour ? 6 : 1,
+    };
+    const card = player.hand.slice().sort((a, b) => (scores[b.type] || 0) - (scores[a.type] || 0))[0];
+    if (card && (scores[card.type] || 0) >= 4) {
+      player.hand = player.hand.filter((item) => item.id !== card.id);
+      orders.push({ type: 'tactic', cardId: card.id });
+      if (card.type === 'emergency_food') food = clamp(food + 3, 0, 20);
+      if (card.type === 'strategy') energy = clamp(energy + 1, 0, 10);
+    }
+  }
 
   // Special faction development first, so each AI has a recognizable style.
   if (player.faction === 'dragon') {

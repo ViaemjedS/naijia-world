@@ -183,3 +183,43 @@ test('四阵营元数据完整', () => {
     assert.ok(f.name && f.icon && f.building && f.energy && f.passive);
   }
 });
+
+test('玩家开局获得两张隐藏战术手牌且每回合最多打出一张', () => {
+  const game = createGame(seats(['dragon', 'bull', 'rat']));
+  assert.equal(game.players.every((p) => p.hand.length === 2), true);
+  const ids = game.players.flatMap((p) => p.hand.map((card) => card.id));
+  assert.equal(new Set(ids).size, 6);
+  const [first, second] = game.players[0].hand;
+  const result = validateOrders(game, 'p0', [
+    { type: 'tactic', cardId: first.id },
+    { type: 'tactic', cardId: second.id },
+  ]);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /最多打出一张/);
+});
+
+test('夜袭战术牌提供进攻加成并帮助以少胜多', () => {
+  const game = createGame(seats(['dragon', 'bull']));
+  game.round = 4;
+  const source = getNode(game, 13);
+  const target = getNode(game, 9);
+  const card = { id: 'test-raid', type: 'night_raid' };
+  game.players[0].hand = [card];
+  source.troops = 2;
+  const orders = [{ type: 'tactic', cardId: card.id }, { type: 'move', from: source.id, to: target.id, troops: 2 }];
+  assert.equal(validateOrders(game, 'p0', orders).ok, true);
+  resolveRound(game, { p0: orders });
+  assert.equal(target.owner, 'p0');
+  assert.ok(game.logs.some((entry) => entry.text.includes('夜袭')));
+});
+
+test('应急粮战术牌立即获得三份粮食', () => {
+  const game = createGame(seats(['dragon', 'bull']));
+  game.round = game.maxRounds;
+  game.players[0].hand = [{ id: 'test-food', type: 'emergency_food' }];
+  game.players[0].food = 2;
+  resolveRound(game, { p0: [{ type: 'tactic', cardId: 'test-food' }] });
+  assert.equal(game.players[0].food, 5);
+  assert.equal(game.players[0].hand.length, 0);
+  assert.equal(game.tacticDiscard.some((card) => card.id === 'test-food'), true);
+});

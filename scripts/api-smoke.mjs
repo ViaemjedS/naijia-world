@@ -23,11 +23,15 @@ await call(`/api/rooms/${code}/faction`, { clientId: a, faction: 'dragon' });
 await call(`/api/rooms/${code}/faction`, { clientId: b, faction: 'bull' });
 const started = await call(`/api/rooms/${code}/start`, { clientId: a });
 if (started.room.status !== 'playing' || started.game.players.length !== 2) throw new Error('两人联机对局未能开始');
+if (started.game.players.find((p) => p.id === a)?.hand.length !== 2) throw new Error('当前玩家没有收到开局战术手牌');
+if (started.game.players.find((p) => p.id === b)?.hand.length !== 0) throw new Error('其他玩家的手牌没有被隐藏');
 
 const chatted = await call(`/api/rooms/${code}/chat`, { clientId: a, text: '联机聊天验收' });
 if (chatted.room.chat.length !== 1 || chatted.room.chat[0].text !== '联机聊天验收') throw new Error('聊天消息未进入房间内存');
 const chatStateForB = await call(`/api/rooms/${code}/state?clientId=${encodeURIComponent(b)}`, null, 'GET');
 if (chatStateForB.room.chat[0]?.name !== '甲领主') throw new Error('其他玩家无法通过房间状态收到聊天消息');
+if (chatStateForB.game.players.find((p) => p.id === b)?.hand.length !== 2) throw new Error('第二位玩家没有收到自己的战术手牌');
+if (chatStateForB.game.players.find((p) => p.id === a)?.hand.length !== 0) throw new Error('第一位玩家的手牌向对手泄露');
 
 const proposed = await call(`/api/rooms/${code}/propose`, { clientId: a, targetId: b, type: 'nap', duration: 2 });
 const proposal = proposed.game.proposals.find((p) => p.from === a && p.to === b && p.status === 'pending');

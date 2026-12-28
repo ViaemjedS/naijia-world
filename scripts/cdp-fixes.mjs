@@ -64,10 +64,11 @@ async function screenshot(name) {
   fs.writeFileSync(name, Buffer.from(result.data, 'base64'));
   console.log(`截图已保存: ${name}`);
 }
-async function touchDrag(fromX, y, toX, steps = 10) {
-  await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: fromX, y, id: 1, radiusX: 1, radiusY: 1, force: 1 }] });
+async function touchDrag(fromX, fromY, toX, toY, steps = 10) {
+  await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: fromX, y: fromY, id: 1, radiusX: 1, radiusY: 1, force: 1 }] });
   for (let i = 1; i <= steps; i += 1) {
     const x = fromX + (toX - fromX) * (i / steps);
+    const y = fromY + (toY - fromY) * (i / steps);
     await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y, id: 1, radiusX: 1, radiusY: 1, force: 1 }] });
     await sleep(16);
   }
@@ -94,7 +95,9 @@ const beforePan = await evaluate(`(() => {
   const wrap = document.querySelector('#mapWrap');
   const rect = wrap.getBoundingClientRect();
   return {
-    scrollLeft: wrap.scrollLeft, clientWidth: wrap.clientWidth, scrollWidth: wrap.scrollWidth,
+    scrollLeft: wrap.scrollLeft, scrollTop: wrap.scrollTop,
+    clientWidth: wrap.clientWidth, scrollWidth: wrap.scrollWidth,
+    clientHeight: wrap.clientHeight, scrollHeight: wrap.scrollHeight,
     rect: {x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.width), h: Math.round(rect.height)},
     touchAction: getComputedStyle(wrap).touchAction,
     panTipVisible: getComputedStyle(document.querySelector('.map-pan-tip')).display !== 'none',
@@ -102,13 +105,20 @@ const beforePan = await evaluate(`(() => {
 })()`);
 console.log('拖拽前地图状态:', JSON.stringify(beforePan));
 if (beforePan.scrollWidth <= beforePan.clientWidth) throw new Error('手机地图没有形成可滚动宽度');
+if (beforePan.scrollHeight <= beforePan.clientHeight) throw new Error('手机地图没有形成可滚动高度');
 
 const y = beforePan.rect.y + Math.round(beforePan.rect.h / 2);
-await touchDrag(330, y, 55, 12);
+await touchDrag(330, y, 55, y, 12);
 await sleep(650);
 const afterPan = await evaluate(`document.querySelector('#mapWrap').scrollLeft`);
 console.log(`触控拖拽后 scrollLeft: ${beforePan.scrollLeft} -> ${Math.round(afterPan)}`);
 if (afterPan < beforePan.scrollLeft + 80) throw new Error('触控拖拽没有有效移动地图');
+
+await touchDrag(200, beforePan.rect.y + beforePan.rect.h - 45, 200, beforePan.rect.y + 30, 12);
+await sleep(650);
+const afterVerticalPan = await evaluate(`document.querySelector('#mapWrap').scrollTop`);
+console.log(`触控拖拽后 scrollTop: ${beforePan.scrollTop} -> ${Math.round(afterVerticalPan)}`);
+if (afterVerticalPan < beforePan.scrollTop + 70) throw new Error('触控拖拽没有有效上下移动地图');
 
 const styles = await evaluate(`(() => ({
   ringAnimation: getComputedStyle(document.querySelector('.node-selected-ring')).animationName,
@@ -137,6 +147,34 @@ console.log('聊天状态:', JSON.stringify(chatState));
 if (!chatState.inputCleared || !chatState.mapNotRebuilt || !chatState.composerVisible || !chatState.disclaimer || !chatState.countUpdated) throw new Error('聊天交互或局部更新检查失败');
 
 await screenshot('game-chat-mobile.png');
+
+await click('[data-action="switch-tab"][data-tab="orders"]');
+await waitFor(`document.querySelectorAll('.tactic-card').length === 2`);
+await click('.tactic-card');
+await waitFor(`document.querySelectorAll('.draft-item').length === 1 && document.querySelector('.draft-item')?.textContent.includes('战术')`);
+const tacticState = await evaluate(`(() => ({ played: Boolean(document.querySelector('.tactic-card.played')), allLocked: [...document.querySelectorAll('.tactic-card')].every(card => card.disabled) }))()`);
+console.log('战术手牌状态:', JSON.stringify(tacticState));
+if (!tacticState.played || !tacticState.allLocked) throw new Error('战术牌打出状态不正确');
+await screenshot('game-tactics-mobile.png');
+
+await click('[data-action="submit-orders"]');
+await waitFor(`document.querySelector('.round-summary-card')`, 10000);
+await sleep(350);
+const summaryState = await evaluate(`(() => ({
+  title: document.querySelector('.round-summary-banner h2')?.textContent,
+  events: document.querySelectorAll('.round-summary-events .log-entry').length,
+  players: document.querySelectorAll('.summary-player').length,
+  action: document.querySelector('.round-summary-actions .primary-btn')?.textContent,
+}))()`);
+console.log('回合结算面板:', JSON.stringify(summaryState));
+if (summaryState.title !== '第 1 回合结束' || summaryState.players !== 3 || !summaryState.action.includes('进入第 2 回合')) throw new Error('回合结算面板内容不正确');
+await screenshot('round-summary-mobile.png');
+
+await click('.round-summary-actions [data-action="close-modal"]');
+await waitFor(`!document.querySelector('.round-summary-card')`);
+await waitFor(`document.querySelectorAll('.tactic-card').length === 2`);
+const nextRound = await evaluate(`({ round: document.querySelector('#roundPill')?.innerText, hand: document.querySelectorAll('.tactic-card').length })`);
+console.log('进入下一回合:', JSON.stringify(nextRound));
 console.log('浏览器错误:', JSON.stringify(errors));
 if (errors.length) process.exitCode = 1;
 ws.close();

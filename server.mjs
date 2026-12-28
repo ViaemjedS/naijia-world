@@ -59,6 +59,21 @@ function touchRoom(room) {
   room.version = (room.version || 0) + 1;
 }
 
+function publicGame(game, clientId) {
+  if (!game) return null;
+  return {
+    ...game,
+    rngState: 0,
+    tacticDeck: [],
+    tacticDiscard: [],
+    players: game.players.map((player) => ({
+      ...player,
+      hand: player.id === clientId ? (player.hand || []).map((card) => ({ ...card })) : [],
+      handSize: (player.hand || []).length,
+    })),
+  };
+}
+
 function publicState(room, clientId = '') {
   return {
     viewerId: clientId,
@@ -75,7 +90,7 @@ function publicState(room, clientId = '') {
         id: m.id, name: m.name, faction: m.faction, isHost: m.id === room.hostId,
       })),
     },
-    game: room.game,
+    game: publicGame(room.game, clientId),
   };
 }
 

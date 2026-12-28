@@ -1,0 +1,15 @@
+{
+  "name": "naijia-world",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "奶家世界 - 2至4人在线阵营策略游戏",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node --watch server.mjs",
+    "test": "node --test tests/*.test.mjs"
+  }
+}

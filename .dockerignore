@@ -1,0 +1,12 @@
+.git
+.gitignore
+.chrome-*
+node_modules
+docs
+tests
+scripts
+*.log
+*.png
+README.md
+DEPLOYMENT.md
+render.yaml

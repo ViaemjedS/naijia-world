@@ -1,6 +1,6 @@
 # 奶家世界
 
-一个 2–4 人在线阵营策略网页游戏原型。玩家从奶龙、牛门、鼠门、梨门中选择阵营，在前三回合和平拓荒、发展专属机制并派遣使者结盟；战争解禁后争夺圣所，或撑到终局按领地、圣所和首都计分。
+奶家世界是一个中世纪幻想互动游戏厅，首部作品《奶家争霸》是一款 2–4 人在线阵营策略游戏。玩家从奶龙、牛门、鼠门、梨门中选择阵营，在前三回合和平拓荒、发展专属机制并派遣使者结盟；战争解禁后争夺圣所，或撑到终局按领地、圣所和首都计分。
 
 ![奶家世界桌面端对局界面](docs/screenshots/game-desktop.jpg)
 
@@ -8,6 +8,19 @@
   <img src="docs/screenshots/game-desktop-drawer.jpg" width="49%" alt="桌面端点开据点后的部署抽屉">
   <img src="docs/screenshots/game-mobile-drawer.jpg" width="24%" alt="手机端点开据点后的部署抽屉">
   <img src="docs/screenshots/game-tactics-mobile.jpg" width="24%" alt="手机端生肖手牌">
+</p>
+
+## 奶家世界门户与《奶家争霸》
+
+网站分为两层：`/` 是轻量的 **奶家世界** 门户首页，展示游戏厅与《奶家争霸》入口；`/game.html` 是独立的 **奶家争霸** 游戏页（游戏入口、房间大厅、对局与结算）。门户首页只加载 `portal.js`、`portal.css`、`cg.css` 与门户图标，**完全不加载** `app.js`、`styles.css`、`medieval.css`，也不会创建游戏 DOM、渲染 25 个地图据点或连接 SSE。点击「进入《奶家争霸》」后才按需加载游戏资源。
+
+- 代码体积：门户代码 + 样式 + 图标约 32 KB（gzip 约 11 KB），游戏包约 332 KB（gzip 约 95 KB），首页未启动游戏时的代码量约轻 **10 倍**。
+- 服务端对 HTML / CSS / JS / SVG 启用 gzip 压缩，静态字体与古画本地缓存，视频使用 Range 分段传输。
+- 门户「立即试玩」直达 `/game.html?demo=1`，自动创建演示房间进入选阵营；旧邀请链接 `/?room=XXXXX` 会自动跳转到 `/game.html?room=XXXXX`。
+
+<p>
+  <img src="docs/screenshots/portal-desktop.jpg" width="62%" alt="奶家世界门户首页">
+  <img src="docs/screenshots/portal-mobile.jpg" width="24%" alt="手机端奶家世界门户首页">
 </p>
 
 ## 启动
@@ -18,7 +31,7 @@
 npm start
 ```
 
-浏览器打开 <http://localhost:4173>。
+浏览器打开 <http://localhost:4173> 进入奶家世界门户首页；游戏页面为 <http://localhost:4173/game.html>。
 
 免费上线到公网请查看 [DEPLOYMENT.md](DEPLOYMENT.md)。推荐使用无需银行卡的 Back4App Containers；仓库同时包含 Dockerfile 和 Render 免费蓝图。
 
@@ -28,7 +41,7 @@ npm start
 
 ## 开场 CG 序章
 
-打开网站会先进入中世纪神秘风格的开场 CG：全屏暗色手抄本底纹、蜡封与金色画框，每次从两段 12 秒序章视频中随机选播一段。视频自动播放；若浏览器拦截有声自动播放，会自动静音继续播放，并提供「开启声音」按钮。右下角可随时「跳过序章」（Esc 同样有效），播放完毕自动淡出并进入首页。视频通过服务端 HTTP Range 分段流式传输，首屏无需等待整段下载。
+开场 CG 只在 **奶家世界门户首页**（`/`）触发，进入 `/game.html` 游戏页或通过邀请链接直达游戏时不会播放。CG 保持中世纪神秘风格：全屏暗色手抄本底纹、蜡封与金色画框，每次从两段 12 秒序章视频中随机选播一段。视频自动播放；若浏览器拦截有声自动播放，会自动静音继续播放，并提供「开启声音」按钮。右下角可随时「跳过序章」（Esc 同样有效），播放完毕自动淡出并进入门户首页。视频通过服务端 HTTP Range 分段流式传输，并在关闭后释放视频源。
 
 <p>
   <img src="docs/screenshots/cg-desktop.jpg" width="62%" alt="桌面端开场 CG">
@@ -50,7 +63,8 @@ npm start
 
 ## 当前已实现
 
-- 开场 CG 序章：每次打开随机播放两段 12 秒序章之一，全屏羊皮纸与蜡封仪式感画面，自动播放并支持静音回退、声音开关、进度条、跳过按钮与 Esc 跳过，播完自动淡出；服务端提供 MP4 Range 分段传输。
+- 门户与游戏分离：`/` 为奶家世界门户，`/game.html` 为奶家争霸游戏页；首页不加载任何游戏 JS/CSS/DOM，点击入口后才按需加载游戏包。
+- 演出与性能：开门户首页时才触发开场 CG 序章（随机两段 12 秒视频之一，自动播放、静音回退、声音开关、进度条、跳过与 Esc、播完自动淡出）；服务端启用 gzip 与 MP4 Range，进入游戏前不初始化地图与联机状态。
 - 中世纪手抄本视觉：深胡桃木桌面、羊皮纸与泥金手抄本底纹、蜡封纹章、盾形据点、墨线虚线道路、地图卷轴题签与罗盘；首页主视觉使用 1500 年木刻古地图《威尼斯鸟瞰图》。
 - 四阵营纹章系统：奶龙、牛门、鼠门、梨门分别以龙首、牛角、鼠与梨的线描纹章呈现，用于首页、选阵营、对局顶栏、聊天头像、结算与规则面板；界面图标统一使用 Game Icons 线描图标，不再使用 emoji 或 AI 位图。
 - 点击据点才展开部署：默认只显示地图与底栏；点击据点后手机端底部弹出抽屉、电脑端右侧滑出卷轴抽屉；点击空白地图或关闭按钮收起。地图可切换隐藏次要地名，选中与可攻击据点始终显示全名；外交提议与部署清单默认折叠为单行摘要，点击展开；当前不可用的操作按钮不再占位。
@@ -81,7 +95,7 @@ npm test
 node scripts/api-smoke.mjs
 ```
 
-浏览器验收脚本位于 `scripts/`：`cdp-visual.mjs`（视觉与布局）、`cdp-fixes.mjs`（手机交互）、`cdp-smoke.mjs`（桌面流程）、`cdp-finish.mjs`（整局终局）、`cdp-cg.mjs`（开场 CG 播放、随机选片、跳过、播完关闭与 Range 响应）。
+浏览器验收脚本位于 `scripts/`：`cdp-cg.mjs`（门户首页 CG 播放与随机选片、跳过、播完关闭、Range 响应、首页不加载游戏资源、游戏页无 CG、`/?room=` 跳转与 `demo=1` 试玩）、`cdp-visual.mjs`（游戏页视觉与布局）、`cdp-fixes.mjs`（手机交互）、`cdp-smoke.mjs`（桌面流程）、`cdp-finish.mjs`（整局终局）。
 
 视觉验收覆盖 1440×960 桌面端、390×844 与 360×800 手机端；两个手机视口均确认无页面横向溢出、无纵向滚动溢出，顶栏、地图、底栏完整落在一屏内。手机端交互回归还会验证：初始仅显示地图、点击据点展开部署抽屉、地图四向拖动、地名显隐、部署清单与外交提议折叠、聊天局部更新、生肖页签出牌、回合结算；电脑端验证整张地图 25 个据点完整可见且无溢出。
 
@@ -91,15 +105,18 @@ node scripts/api-smoke.mjs
 |---|---|
 | `server.mjs` | HTTP 服务、房间 API、SSE 推送与静态文件服务 |
 | `src/engine.mjs` | 地图、规则校验、战斗、外交、AI 与胜负结算 |
-| `public/assets/icons.svg` | Game Icons 线描图标精灵 |
+| `public/assets/icons.svg` | 游戏页 Game Icons 线描图标精灵 |
+| `public/assets/portal-icons.svg` | 门户首页 3 个图标的迷你精灵 |
 | `public/assets/art/` | 公版古画：木刻地图、手抄本底纹、挂毯与纸牌 |
 | `public/assets/fonts/` | 本地自托管开源字体与子集 CSS |
-| `public/index.html` | 首页、大厅、对局与弹窗容器 |
-| `public/styles.css` | 基础布局与响应式样式 |
-| `public/medieval.css` | 中世纪视觉层、图标、纹章、底栏与抽屉样式 |
+| `public/index.html` | 奶家世界门户首页（轻量，仅门户 + CG） |
+| `public/portal.css` / `public/portal.js` | 门户首页样式与 CG 播放逻辑 |
+| `public/game.html` | 奶家争霸游戏页：游戏入口、大厅、对局与弹窗容器 |
+| `public/styles.css` | 游戏页基础布局与响应式样式（仅游戏页加载） |
+| `public/medieval.css` | 游戏页中世纪视觉层、图标、纹章、底栏与抽屉样式（仅游戏页加载） |
 | `public/cg.css` | 开场 CG 序章弹层样式 |
-| `public/assets/video/` | 两段开场 CG 视频（每次随机播放其一） |
-| `public/app.js` | 前端状态、地图交互、指令草稿与弹窗 |
+| `public/assets/video/` | 两段开场 CG 视频（只在门户首页随机播放其一） |
+| `public/app.js` | 奶家争霸游戏逻辑（仅 `game.html` 加载） |
 | `tests/engine.test.mjs` | 规则引擎自动化测试 |
 | `scripts/` | 联机与浏览器验收脚本 |
 | `docs/screenshots/` | 桌面端与手机端验收截图 |
@@ -107,7 +124,7 @@ node scripts/api-smoke.mjs
 ## 素材与授权
 
 - 字体：ZCOOL XiaoWei（站酷小薇）、Ma Shan Zheng（马善政楷书）、IM Fell English SC，均为 SIL Open Font License 1.1，来自 Google Fonts，已下载到 `public/assets/fonts/` 自托管。
-- 图标：Game Icons（CC BY 3.0），通过 Iconify 获取并打包为 `public/assets/icons.svg`。
+- 图标：Game Icons（CC BY 3.0），通过 Iconify 获取并打包为 `public/assets/icons.svg`，门户首页仅加载其中 3 个图标的 `portal-icons.svg`。
 - 古画：Cleveland Museum of Art Open Access（CC0）——《View of Venice》（1500 年木刻）、《Illuminated Manuscript Leaf》（约 1225–50 年）、《The Mystical Grapes》（约 1500 年挂毯）、《The Small Playing Cards》（1450–67 年）。
 - 原 AI 生成的阵营位图已全部移除，界面不再依赖任何外部图片链接；国内访问无需加载境外资源。
 

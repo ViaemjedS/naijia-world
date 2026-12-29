@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import {
   FACTIONS, FACTION_ORDER, createGame, submitHumanOrders, resolveRound,
   generateAllAIOrders, createProposal, respondToProposal, resolveAIProposal,
@@ -19,6 +20,8 @@ const streams = new Map();
 const AI_NAMES = {
   dragon: '团子', bull: '铁角', rat: '灰尾', pear: '青枝',
 };
+
+const COMPRESSIBLE = new Set(['.html', '.css', '.js', '.mjs', '.json', '.svg', '.txt']);
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -435,12 +438,24 @@ function serveStatic(req, res, url) {
     const ext = path.extname(filePath).toLowerCase();
     const size = stat.size;
     const cacheable = ['.mp4', '.webm', '.jpg', '.jpeg', '.png', '.svg', '.woff2', '.ttf', '.ico'].includes(ext);
+    const compressible = COMPRESSIBLE.has(ext);
     const headers = {
       'Content-Type': MIME[ext] || 'application/octet-stream',
       'Accept-Ranges': 'bytes',
       'Cache-Control': cacheable ? 'public, max-age=86400' : 'no-cache',
+      ...(compressible ? { Vary: 'Accept-Encoding' } : {}),
     };
     const rangeHeader = req.headers.range;
+    const gzipOk = compressible && !rangeHeader && req.method === 'GET' && /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
+    if (gzipOk) {
+      res.writeHead(200, { ...headers, 'Content-Encoding': 'gzip' });
+      const zip = zlib.createGzip({ level: 6 });
+      const stream = fs.createReadStream(filePath);
+      stream.on('error', () => { try { res.destroy(); } catch { /* ignore */ } });
+      zip.on('error', () => { try { res.destroy(); } catch { /* ignore */ } });
+      stream.pipe(zip).pipe(res);
+      return;
+    }
     if (rangeHeader) {
       const match = /^bytes=(\d*)-(\d*)$/.exec(String(rangeHeader).trim());
       let start = NaN;

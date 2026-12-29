@@ -3,156 +3,108 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#f7f0df">
-  <title>奶家世界 · 四门争锋</title>
+  <meta name="theme-color" content="#140d07">
+  <meta name="description" content="奶家世界互动游戏厅：中世纪幻想策略游戏《奶家争霸》官方入口。">
+  <title>奶家世界 · 互动游戏</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <script>
+    (() => {
+      const room = new URLSearchParams(location.search).get('room');
+      if (room) location.replace('/game.html' + location.search + location.hash);
+    })();
+  </script>
   <link rel="stylesheet" href="/assets/fonts/fonts.css">
-  <link rel="stylesheet" href="/styles.css">
-  <link rel="stylesheet" href="/medieval.css">
+  <link rel="stylesheet" href="/portal.css">
   <link rel="stylesheet" href="/cg.css">
 </head>
-<body>
-  <div id="app">
-    <section id="homeScreen" class="screen home-screen">
-      <div class="home-noise"></div>
-      <header class="home-header">
-        <a class="brand" href="/" aria-label="奶家世界首页">
-          <span class="brand-mark"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-dragon-head"></use></svg></span>
-          <span class="brand-copy"><strong>奶家世界</strong><small>NAIJIA WORLD</small></span>
-        </a>
-        <div class="header-actions">
-          <button class="text-btn" data-action="open-rules"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-open-book"></use></svg> 玩法说明</button>
-          <span class="online-dot"><i></i> 联机服务在线</span>
+<body class="portal-body">
+  <div id="portalHome" class="portal-screen">
+    <header class="portal-header">
+      <a class="brand" href="/" aria-label="奶家世界首页">
+        <span class="brand-mark"><svg class="ic" aria-hidden="true"><use href="/assets/portal-icons.svg#i-dragon-head"></use></svg></span>
+        <span class="brand-copy"><strong>奶家世界</strong><small>NAIJIA WORLD</small></span>
+      </a>
+      <nav class="portal-nav" aria-label="主导航">
+        <a href="#games">游戏厅</a>
+        <a href="#about">关于</a>
+        <a class="portal-nav-enter" href="/game.html">进入游戏 <span aria-hidden="true">›</span></a>
+      </nav>
+    </header>
+
+    <main class="portal-main">
+      <section class="portal-hero">
+        <div class="portal-copy">
+          <p class="portal-kicker">奶家世界 · 互动游戏厅</p>
+          <h1>一方世界，<br><em>四门争霸。</em></h1>
+          <p class="portal-lead">这里收录奶家世界的中世纪幻想游戏。首部作品《奶家争霸》已经开卷：选择阵营，结盟或背盟，在羊皮纸地图上把王座守到最后。</p>
+          <div class="portal-cta">
+            <a class="portal-btn primary" href="/game.html"><svg class="ic" aria-hidden="true"><use href="/assets/portal-icons.svg#i-crossed-swords"></use></svg> 进入《奶家争霸》</a>
+            <a class="portal-btn secondary" href="/game.html?demo=1">立即试玩</a>
+          </div>
+          <dl class="portal-stats">
+            <div><dt>收录作品</dt><dd>01</dd></div>
+            <div><dt>阵营</dt><dd>4</dd></div>
+            <div><dt>联机人数</dt><dd>2–4</dd></div>
+            <div><dt>一局时长</dt><dd>约 25 分钟</dd></div>
+          </dl>
         </div>
-      </header>
-
-      <main class="home-main">
-        <section class="hero-copy">
-          <div class="eyebrow"><span>2–4 人联机</span><span>阵营策略</span><span>约 25 分钟</span></div>
-          <h1>四门并起，<br><em>谁与争锋？</em></h1>
-          <p class="hero-lead">前三个回合经营、结盟、布阵；战争解禁后，每一道盟约都可能改写王座归属。选择你的阵营，用自己的方式拿下圣所。</p>
-
-          <div class="hero-visual-card">
-            <img class="hero-visual-img" src="/assets/art/venice-1500.jpg" alt="1500 年《威尼斯鸟瞰图》木刻版画，海湾与城邦的古老地图">
-            <div class="hero-visual-shade"></div>
-            <div class="hero-visual-label"><span>四门远征图</span><small>木刻古地图 · 威尼斯 1500</small></div>
-            <div class="faction-showcase" id="factionShowcase" aria-label="四大阵营"></div>
+        <div class="portal-hero-art" aria-hidden="true">
+          <div class="portal-art-frame">
+            <img src="/assets/art/venice-1500.jpg" alt="" decoding="async">
+            <span class="portal-art-shade"></span>
+            <span class="portal-art-seal"><svg class="ic"><use href="/assets/portal-icons.svg#i-compass"></use></svg></span>
+            <span class="portal-art-caption">四门远征图 · 威尼斯 1500</span>
           </div>
-
-          <div class="home-highlights">
-            <div><span class="mini-icon green"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-wheat"></use></svg></span><strong>和平拓荒</strong><small>前 3 回合只发展，不交战</small></div>
-            <div><span class="mini-icon coral"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-dove"></use></svg></span><strong>使者外交</strong><small>互不侵犯、贸易与正式同盟</small></div>
-            <div><span class="mini-icon plum"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-crossed-swords"></use></svg></span><strong>圣所争夺</strong><small>连续守住两回合即可称王</small></div>
-          </div>
-        </section>
-
-        <section class="entry-card">
-          <div class="entry-card-top">
-            <span class="card-kicker">准备入场</span>
-            <span class="stamp">新局</span>
-          </div>
-          <h2>召集你的对手</h2>
-          <p>先取一个领地称号，马上和 AI 试玩一局，或创建房间把链接发给朋友。</p>
-
-          <label class="field-label" for="homeName">领主称号</label>
-          <div class="name-field"><span class="field-ic"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-scroll-quill"></use></svg></span><input id="homeName" maxlength="12" placeholder="例如：布丁骑士" autocomplete="off"></div>
-
-          <div class="field-row-head"><span class="field-label">演示席位</span><small>可在房间内等待真人加入</small></div>
-          <div class="segmented" id="playerCountPicker" role="group" aria-label="选择玩家人数">
-            <button type="button" data-action="set-home-count" data-count="2">2 人</button>
-            <button type="button" data-action="set-home-count" data-count="3" class="active">3 人</button>
-            <button type="button" data-action="set-home-count" data-count="4">4 人</button>
-          </div>
-
-          <button class="primary-btn big" data-action="quick-demo"><span><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-crossed-swords"></use></svg> 立即试玩</span><small>其余席位由 AI 自动补位</small></button>
-
-          <div class="or-divider"><span>或者和真人联机</span></div>
-
-          <div class="join-row">
-            <div class="code-field"><span>#</span><input id="joinCode" maxlength="5" placeholder="输入 5 位房间码" autocomplete="off"></div>
-            <button class="secondary-btn" data-action="join-room">加入</button>
-          </div>
-          <button class="link-btn" data-action="create-online-room">＋ 创建真人联机房间</button>
-          <div class="entry-foot"><span>无需注册</span><span>房间保存在内存中</span><span>支持断线重连</span></div>
-        </section>
-      </main>
-
-      <footer class="home-footer">
-        <span>奶家世界 · 原型版本 0.1</span>
-        <span>选择阵营 → 和平经营 → 使者结盟 → 圣所争夺</span>
-        <span class="home-credit">字体 OFL · 图标 CC BY 3.0 Game Icons · 古画 CC0 克利夫兰美术馆</span>
-      </footer>
-    </section>
-
-    <section id="lobbyScreen" class="screen lobby-screen hidden">
-      <header class="lobby-header">
-        <button class="brand brand-button" data-action="leave-room"><span class="brand-mark"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-dragon-head"></use></svg></span><span class="brand-copy"><strong>奶家世界</strong><small>房间大厅</small></span></button>
-        <button class="text-btn" data-action="leave-room">← 返回首页</button>
-      </header>
-      <main class="lobby-main" id="lobbyMain"></main>
-    </section>
-
-    <section id="gameScreen" class="screen game-screen hidden">
-      <header class="game-topbar">
-        <button class="brand mini-brand" data-action="open-game-menu">
-          <span class="brand-mark"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-dragon-head"></use></svg></span><span class="brand-copy"><strong>奶家世界</strong><small id="roomMiniCode">房间</small></span>
-        </button>
-        <div id="roundPill" class="round-pill"></div>
-        <div id="playerStrip" class="player-strip"></div>
-        <div class="top-actions">
-          <button class="icon-btn" data-action="open-envoy" title="派遣使者"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-dove"></use></svg><span>使者</span></button>
-          <button class="icon-btn" data-action="open-rules" title="玩法说明"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-open-book"></use></svg></button>
-          <button class="icon-btn" data-action="open-game-menu" title="对局菜单"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-hamburger-menu"></use></svg></button>
         </div>
-      </header>
+      </section>
 
-      <main class="game-layout">
-        <section class="map-panel">
-          <div class="map-topline">
-            <div id="phaseBanner" class="phase-banner"></div>
-            <div class="map-legend">
-              <span><i class="legend-dot sanctuary"></i>圣所</span>
-              <span><i class="legend-dot granary"></i>粮仓</span>
-              <span><i class="legend-dot pass"></i>关隘</span>
-              <span><i class="legend-dot village"></i>村落</span>
-            </div>
-            <div class="map-topline-tools">
-              <span class="map-pan-tip"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-hand"></use></svg><em>拖动查看</em></span>
-              <button type="button" id="mapLabelBtn" class="map-label-btn" data-action="toggle-labels" title="显示或隐藏地名"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-treasure-map"></use></svg><span>地名</span></button>
+      <section id="games" class="portal-games">
+        <div class="portal-section-head"><span>游戏厅</span><small>作品 01 / 01</small></div>
+        <article class="game-card">
+          <a class="game-cover" href="/game.html" aria-label="进入奶家争霸">
+            <img src="/assets/art/tapestry.jpg" alt="奶家争霸：中世纪挂毯画" loading="lazy" decoding="async">
+            <span class="game-cover-shade"></span>
+            <span class="game-ribbon">正在运营 · 2–4 人联机</span>
+            <span class="game-seal"><svg class="ic"><use href="/assets/portal-icons.svg#i-dragon-head"></use></svg></span>
+          </a>
+          <div class="game-info">
+            <p class="game-kicker">奶家世界出品 · 阵营策略</p>
+            <h2>奶家争霸</h2>
+            <p class="game-desc">奶龙、牛门、鼠门、梨门四门并起。前三个回合和平拓荒、发展专属建筑与派遣使者；战争解禁后争夺圣所，或把王座守到终局计分。</p>
+            <ul class="game-tags">
+              <li>中世纪手绘地图</li>
+              <li>四门专属玩法</li>
+              <li>十二生肖手牌</li>
+              <li>AI 补位 / 联机房间</li>
+            </ul>
+            <div class="game-actions">
+              <a class="portal-btn primary" href="/game.html">进入游戏 <span aria-hidden="true">›</span></a>
+              <a class="portal-btn secondary" href="/game.html?demo=1">立即试玩</a>
             </div>
           </div>
-          <div class="map-wrap" id="mapWrap">
-            <svg id="mapSvg" viewBox="0 0 960 680" role="img" aria-label="奶家世界战略地图"></svg>
-            <div id="mapHint" class="map-hint hidden"></div>
-            <div id="troopPicker" class="troop-picker hidden"></div>
-          </div>
-          <div id="mapRoundSplash" class="round-splash hidden"></div>
-          <div class="map-footnote">点击据点展开部署 · 拖动地图四处查看</div>
-        </section>
+        </article>
+      </section>
 
-        <aside class="command-panel" id="commandPanel">
-          <div class="drawer-head"><span id="drawerTitle">部署</span><button type="button" class="drawer-close" data-action="close-drawer" title="收起面板"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-cancel"></use></svg></button></div>
-          <div class="command-tabs" role="tablist">
-            <button type="button" data-action="switch-tab" data-tab="orders" class="active"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-scroll-unfurled"></use></svg><span>部署</span></button>
-            <button type="button" data-action="switch-tab" data-tab="tactics"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-card-play"></use></svg><span>生肖</span><span id="zodiacBadge" class="tab-badge">0</span></button>
-            <button type="button" data-action="switch-tab" data-tab="log"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-scroll-quill"></use></svg><span>战报</span></button>
-            <button type="button" data-action="switch-tab" data-tab="realm"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-castle"></use></svg><span>势力</span></button>
-            <button type="button" data-action="switch-tab" data-tab="chat"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-chat-bubble"></use></svg><span>聊天</span></button>
-          </div>
-          <div id="panelContent" class="panel-content"></div>
-        </aside>
-      </main>
-      <footer class="command-dock" id="commandDock"></footer>
-    </section>
+      <section id="about" class="portal-about">
+        <div class="portal-section-head"><span>关于奶家世界</span><small>NAIJIA WORLD</small></div>
+        <div class="portal-about-grid">
+          <div><span class="about-num">Ⅰ</span><h3>中世纪幻想</h3><p>手抄本纹理、蜡封纹章与木刻古地图，所有界面都围绕一张羊皮纸战场展开。</p></div>
+          <div><span class="about-num">Ⅱ</span><h3>桌上博弈</h3><p>没有即时操作压力，每回合秘密部署、同时结算。结盟、贸易与背盟都在同一张桌上。</p></div>
+          <div><span class="about-num">Ⅲ</span><h3>随时开席</h3><p>单人自动补位 AI，也可以创建房间发给朋友；同一浏览器多标签页即可本地联机试玩。</p></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="portal-footer">
+      <span>奶家世界 · 互动游戏</span>
+      <span class="portal-credit">字体 OFL · 图标 CC BY 3.0 Game Icons · 古画 CC0 克利夫兰美术馆</span>
+    </footer>
   </div>
 
-  <div id="modalRoot"></div>
-  <div id="toastRoot" class="toast-root" aria-live="polite"></div>
-
-  <div id="cgOverlay" class="cg-overlay" role="dialog" aria-modal="true" aria-label="开场序章">
+  <div id="cgOverlay" class="cg-overlay hidden" role="dialog" aria-modal="true" aria-label="开场序章">
     <div class="cg-stage">
       <header class="cg-head">
-        <span class="cg-seal" aria-hidden="true"><svg class="ic"><use href="/assets/icons.svg#i-dragon-head"></use></svg></span>
+        <span class="cg-seal" aria-hidden="true"><svg class="ic"><use href="/assets/portal-icons.svg#i-dragon-head"></use></svg></span>
         <span class="cg-kicker">奶家世界 · 序章</span>
         <h2 class="cg-heading">古卷启封</h2>
         <p class="cg-subheading" id="cgSubheading">四门并起，谁与争锋</p>
@@ -181,6 +133,7 @@
       </footer>
     </div>
   </div>
-  <script type="module" src="/app.js"></script>
+
+  <script type="module" src="/portal.js"></script>
 </body>
 </html>

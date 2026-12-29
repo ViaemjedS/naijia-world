@@ -77,7 +77,7 @@ async function screenshot(name) {
   console.log(`截图已保存: ${name}`);
 }
 
-await send('Page.navigate', { url: 'http://localhost:4173/' });
+await send('Page.navigate', { url: 'http://localhost:4173/game.html' });
 await waitFor(`document.querySelector('#homeName')`);
 await evaluate(`localStorage.clear(); sessionStorage.clear()`);
 await send('Page.reload', { ignoreCache: true });

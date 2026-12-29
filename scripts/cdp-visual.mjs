@@ -78,7 +78,7 @@ async function screenshot(name) {
 
 // ---------- 桌面首页 ----------
 await viewport(1440, 960, false);
-await send('Page.navigate', { url: 'http://localhost:4173/' });
+await send('Page.navigate', { url: 'http://localhost:4173/game.html' });
 await waitFor(`document.querySelector('#homeName')`);
 await evaluate(`localStorage.clear(); sessionStorage.clear()`);
 await send('Page.reload', { ignoreCache: true });

@@ -81,6 +81,7 @@ const cgState = await evaluate(`(() => {
   const v = document.querySelector('#cgVideo');
   const s = document.querySelector('#cgScreen').getBoundingClientRect();
   const skip = document.querySelector('#cgSkipBtn').getBoundingClientRect();
+  const resources = performance.getEntriesByType('resource').map((r) => new URL(r.name).pathname);
   return {
     index: Number(o.dataset.videoIndex),
     file: o.dataset.videoFile,
@@ -93,12 +94,19 @@ const cgState = await evaluate(`(() => {
     screen: [Math.round(s.width), Math.round(s.height)],
     skipInView: skip.top >= 0 && skip.bottom <= innerHeight && skip.left >= 0 && skip.right <= innerWidth,
     bodyLocked: document.body.classList.contains('cg-open'),
-    overlayOverflow: document.documentElement.scrollWidth - innerWidth,
+    overlayOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    title: document.title,
+    portalLinks: [...document.querySelectorAll('a[href^="/game.html"]')].length,
+    gameDomLoaded: Boolean(document.querySelector('#gameScreen')),
+    gameAssetsLoaded: resources.filter((u) => u.endsWith('/app.js') || u.endsWith('/styles.css') || u.endsWith('/medieval.css')),
+    portalAssets: resources.filter((u) => u.endsWith('/portal.js') || u.endsWith('/portal.css') || u.endsWith('/cg.css')),
   };
 })()`);
 console.log('CG 自动播放状态:', JSON.stringify(cgState));
 if (!cgState.playing || cgState.currentTime <= 0 || cgState.duration < 5) throw new Error('CG 没有自动播放');
 if (![0, 1].includes(cgState.index) || !cgState.skipInView || !cgState.bodyLocked) throw new Error('CG 布局或随机选片状态异常');
+if (cgState.gameDomLoaded || cgState.gameAssetsLoaded.length) throw new Error('首页在未启动游戏时加载了游戏 DOM 或游戏资源');
+if (cgState.portalAssets.length < 3 || cgState.portalLinks < 3) throw new Error('门户首页缺少轻量脚本或游戏入口');
 
 const rangeCheck = await evaluate(`(async () => {
   const files = ['kling_20261229_作品__0_2秒_开场立势_4717_0.mp4', 'kling_20261229_作品_开始梨_鼠_牛_奶龙_4668_0.mp4'];
@@ -129,9 +137,12 @@ if (!otherMeta.ok) throw new Error('两段视频中存在无法加载的文件')
 // 测试跳过按钮
 await click('#cgSkipBtn');
 await waitFor(`document.querySelector('#cgOverlay').classList.contains('hidden')`, 4000);
-const skipped = await evaluate(`(() => ({ hidden: document.querySelector('#cgOverlay').classList.contains('hidden'), leaving: document.querySelector('#cgOverlay').classList.contains('is-leaving'), closedBy: document.querySelector('#cgOverlay').dataset.closedBy, videoPaused: document.querySelector('#cgVideo').paused, bodyLocked: document.body.classList.contains('cg-open'), homeVisible: !document.querySelector('#homeScreen').classList.contains('hidden') }))()`);
+const skipped = await evaluate(`(() => ({ hidden: document.querySelector('#cgOverlay').classList.contains('hidden'), leaving: document.querySelector('#cgOverlay').classList.contains('is-leaving'), closedBy: document.querySelector('#cgOverlay').dataset.closedBy, videoPaused: document.querySelector('#cgVideo').paused, bodyLocked: document.body.classList.contains('cg-open'), portalVisible: Boolean(document.querySelector('#portalHome')) && !document.querySelector('#portalHome').classList.contains('hidden'), overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth }))()`);
 console.log('跳过 CG 后状态:', JSON.stringify(skipped));
 if (!skipped.hidden || !skipped.videoPaused || skipped.bodyLocked) throw new Error('跳过 CG 后未正确收起或未暂停视频');
+if (!skipped.portalVisible || skipped.overflowX !== 0) throw new Error('跳过 CG 后没有回到奶家世界首页');
+await sleep(500);
+await screenshot('portal-desktop.png');
 
 // 测试播放结束自动关闭 + 再次随机选片
 await send('Page.reload', { ignoreCache: true });
@@ -182,6 +193,44 @@ if (!mobileState.skipInView || !mobileState.soundInView || mobileState.overflowX
 if (mobileState.screen.x < 0 || mobileState.screen.x + mobileState.screen.w > mobileState.viewport[0] + 1) throw new Error('手机端 CG 画面超出屏幕');
 await click('#cgSkipBtn');
 await waitFor(`document.querySelector('#cgOverlay').classList.contains('hidden')`, 4000);
+await sleep(450);
+await screenshot('portal-mobile.png');
+
+// ---------- 进入游戏页：不触发 CG，按需加载游戏资源 ----------
+await viewport(1440, 960, false);
+await send('Page.navigate', { url: 'http://localhost:4173/game.html' });
+await waitFor(`document.querySelector('#homeName') && location.pathname === '/game.html'`, 10000);
+await sleep(1300);
+const gamePage = await evaluate(`(() => {
+  const resources = performance.getEntriesByType('resource').map((r) => new URL(r.name).pathname);
+  return {
+    title: document.title,
+    cgOverlay: Boolean(document.querySelector('#cgOverlay')),
+    brand: document.querySelector('#homeScreen .brand-copy strong')?.textContent,
+    gameDom: Boolean(document.querySelector('#gameScreen')),
+    gameAssets: resources.filter((u) => u.endsWith('/app.js') || u.endsWith('/styles.css') || u.endsWith('/medieval.css')),
+    portalScript: resources.some((u) => u.endsWith('/portal.js')),
+    overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  };
+})()`);
+console.log('游戏页加载状态:', JSON.stringify(gamePage));
+if (gamePage.cgOverlay || gamePage.title !== '奶家争霸 · 奶家世界' || gamePage.brand !== '奶家争霸') throw new Error('游戏页标题/入口或 CG 隔离异常');
+if (gamePage.gameAssets.length < 3 || gamePage.portalScript || !gamePage.gameDom || gamePage.overflowX !== 0) throw new Error('游戏页未按需加载游戏资源或残留门户脚本');
+
+// ---------- 旧房间邀请链接 /?room= 自动跳转游戏页 ----------
+await send('Page.navigate', { url: 'http://localhost:4173/?room=ABC12' });
+await waitFor(`location.pathname === '/game.html' && document.querySelector('#homeName') && document.querySelector('#factionShowcase')?.children.length === 4`, 10000);
+const redirectState = await evaluate(`({ path: location.pathname, search: location.search, cgOverlay: Boolean(document.querySelector('#cgOverlay')), joinCode: document.querySelector('#joinCode')?.value })`);
+console.log('房间邀请链接跳转:', JSON.stringify(redirectState));
+if (redirectState.path !== '/game.html' || !redirectState.search.includes('room=ABC12') || redirectState.cgOverlay) throw new Error('房间链接没有直达游戏页');
+
+// ---------- 门户“立即试玩”入口：/game.html?demo=1 直接建房进入大厅 ----------
+await evaluate(`localStorage.clear(); sessionStorage.clear();`);
+await send('Page.navigate', { url: 'http://localhost:4173/game.html?demo=1' });
+await waitFor(`document.querySelector('.lobby-shell')`, 12000);
+const demoState = await evaluate(`({ path: location.pathname, lobby: Boolean(document.querySelector('.lobby-shell')), cgOverlay: Boolean(document.querySelector('#cgOverlay')), room: document.querySelector('.code-box strong')?.textContent || '' })`);
+console.log('立即试玩直达大厅:', JSON.stringify(demoState));
+if (demoState.path !== '/game.html' || !demoState.lobby || demoState.cgOverlay || demoState.room.length !== 5) throw new Error('立即试玩入口没有直接建房进入大厅');
 
 console.log('浏览器错误:', JSON.stringify(errors));
 if (errors.length) process.exitCode = 1;

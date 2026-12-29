@@ -91,7 +91,7 @@ async function mouseDrag(fromX, fromY, toX, toY, steps = 10) {
   await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: toX, y: toY, button: 'left', buttons: 0, clickCount: 1 });
 }
 
-await send('Page.navigate', { url: 'http://localhost:4173/' });
+await send('Page.navigate', { url: 'http://localhost:4173/game.html' });
 await waitFor(`document.querySelector('#homeName')`);
 await evaluate(`localStorage.clear(); sessionStorage.clear()`);
 await send('Page.reload', { ignoreCache: true });

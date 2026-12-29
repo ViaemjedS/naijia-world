@@ -806,3 +806,6 @@ h1, h2, h3, .hero-copy h1, .entry-card h2 { font-family: var(--display); font-we
     url('/assets/art/playing-card.jpg') right 28% / auto 100% no-repeat,
     #f1e3c3 !important;
 }
+
+/* ---------- Part 6：门户链接与返程导航 ---------- */
+a.text-btn { text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }

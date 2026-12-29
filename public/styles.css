@@ -1871,3 +1871,216 @@ body { background: #111817; }
   .modal-card { box-shadow: inset 0 0 0 3px #f7e9c5, inset 0 0 0 5px #6a5438, 0 6px 0 #060a09; }
   .round-summary-banner { box-shadow: inset 0 -2px 0 #b98c3f; }
 }
+
+/* =========================================================
+   Spacious play layout: map first, calmer command station
+   ========================================================= */
+
+@media (min-width: 861px) {
+  .game-layout { grid-template-columns: minmax(0, 1fr) 368px; }
+}
+.command-tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.command-tabs button { white-space: nowrap; }
+
+.map-focus-btn {
+  flex: 0 0 auto;
+  border: 2px solid #17120e;
+  border-radius: 10px;
+  padding: 6px 10px;
+  background: linear-gradient(#3b4944, #27332f);
+  color: #f3dfad;
+  font-size: 9px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 3px 0 #080d0c;
+  white-space: nowrap;
+}
+.map-focus-btn:hover { border-color: #d5a748; color: #ffe3a2; background: linear-gradient(#495953, #303d38); }
+
+#mapSvg {
+  width: max(1200px, calc(100% + 140px));
+  height: auto;
+  aspect-ratio: 900 / 660;
+  min-width: 0;
+  max-width: none;
+}
+
+.game-screen.panel-collapsed .game-layout { grid-template-columns: minmax(0, 1fr); }
+.game-screen.panel-collapsed .command-panel { display: none; }
+.game-screen.panel-collapsed .map-panel { grid-column: 1 / -1; }
+.game-screen.panel-collapsed .map-pan-tip::after { content: " · 点击右上角展开指挥"; opacity: 0.8; }
+
+/* Dedicated zodiac tab: larger readable cards instead of a cramped strip */
+.panel-content.tactics-mode { background: radial-gradient(circle at 50% 0%, rgba(92, 76, 50, 0.2), transparent 44%), #192320; }
+.tactics-page { display: flex; flex-direction: column; gap: 9px; padding-bottom: 4px; }
+.tactics-overview {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 11px; border-radius: 13px;
+  background: linear-gradient(145deg, #303f3a, #202b28);
+  border: 2px solid #0c1210; box-shadow: inset 0 0 0 1px #66573f, 0 3px 0 #080d0c;
+}
+.tactics-overview strong { display: block; color: #f7e4b2; font-family: var(--display); font-size: 18px; line-height: 1.05; }
+.tactics-overview small { display: block; margin-top: 4px; color: #bdaf8d; font-size: 8px; line-height: 1.45; }
+.tactics-count { flex: 0 0 auto; padding: 5px 8px; border-radius: 999px; background: linear-gradient(#edc05c, #c98f2f); color: #271a0d; border: 1.5px solid #20160d; box-shadow: 0 2px 0 #4c3212; font-size: 10px; font-weight: 900; }
+.tactics-chosen-note, .tactics-monkey-note { padding: 8px 10px; border-radius: 10px; font-size: 8px; line-height: 1.5; }
+.tactics-chosen-note { background: #d7e6c8; color: #33533d; border: 1.5px solid #7ba06c; }
+.tactics-monkey-note { background: #f1dfa5; color: #5c4523; border: 1.5px solid #b38c47; }
+.tactics-list { display: flex; flex-direction: column; gap: 9px; }
+.tactics-list .tactic-card {
+  flex: none; width: 100%; min-height: 108px;
+  grid-template-columns: 44px minmax(0, 1fr); gap: 10px;
+  padding: 12px 11px 11px; border-radius: 13px;
+}
+.tactics-list .tactic-card-icon { width: 44px; height: 44px; border-radius: 12px; font-size: 25px; align-self: center; }
+.tactics-list .tactic-card-copy { padding-top: 3px; padding-right: 36px; }
+.tactics-list .tactic-card-copy strong { font-size: 20px; }
+.tactics-list .tactic-card-copy small { margin-top: 6px; font-size: 9px; line-height: 1.58; }
+.tactics-list .tactic-card-tag { top: 9px; right: 9px; padding: 3px 6px; font-size: 7px; }
+.tactics-list .tactic-card.played::after { right: 9px; bottom: 8px; }
+.tactics-footnote { padding: 3px 8px 0; color: #a99b7d; font-size: 8px; line-height: 1.5; text-align: center; }
+
+@media (max-width: 860px) {
+  .game-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(285px, 52%) minmax(0, 48%); }
+  .game-screen.panel-collapsed .game-layout { grid-template-rows: minmax(0, 1fr); }
+  #mapSvg { width: 720px; height: 528px; min-width: 720px; max-width: none; aspect-ratio: auto; }
+  .map-focus-btn { padding: 5px 7px; font-size: 8px; border-radius: 8px; box-shadow: 0 2px 0 #080d0c; }
+  .command-tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .command-tabs button { font-size: 8.5px; padding-left: 1px; padding-right: 1px; }
+  .resource-hero { padding-top: 6px; padding-bottom: 6px; }
+  .ap-line { padding-bottom: 6px; }
+  .tactics-overview { padding: 8px 9px; }
+  .tactics-overview strong { font-size: 17px; }
+  .tactics-list { gap: 8px; }
+  .tactics-list .tactic-card { min-height: 98px; grid-template-columns: 39px minmax(0, 1fr); gap: 8px; padding: 10px 9px; }
+  .tactics-list .tactic-card-icon { width: 39px; height: 39px; border-radius: 10px; font-size: 22px; }
+  .tactics-list .tactic-card-copy { padding-right: 31px; }
+  .tactics-list .tactic-card-copy strong { font-size: 18px; }
+  .tactics-list .tactic-card-copy small { margin-top: 5px; font-size: 8px; line-height: 1.52; }
+}
+
+/* =========================================================
+   Calm information hierarchy and progressive disclosure
+   ========================================================= */
+
+@media (min-width: 861px) {
+  .game-layout { grid-template-columns: minmax(0, 1fr) 348px; }
+}
+.command-tabs button { position: relative; }
+.tab-badge {
+  display: inline-grid; place-items: center;
+  min-width: 13px; height: 13px; padding: 0 3px; margin-left: 2px;
+  border-radius: 999px; background: #b84937; color: #fff3d0;
+  border: 1px solid #2a1712; font-size: 7px; font-weight: 900; line-height: 1;
+  vertical-align: 1px;
+}
+.command-tabs button.active .tab-badge { background: #2f5d47; color: #fff1c7; border-color: #183325; }
+
+.status-strip {
+  flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 0 0 8px; padding: 6px 9px; border-radius: 11px;
+  background: linear-gradient(145deg, #303f3a, #202b28);
+  border: 2px solid #0b1110; box-shadow: inset 0 0 0 1px #66573f, 0 2px 0 #080d0c;
+  color: #ead9b0;
+}
+.status-ap { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.status-ap b { color: #f0d59b; font-size: 9px; }
+.status-ap > span { color: #fff0c5; font-size: 10px; font-weight: 900; }
+.status-ap .ap-pips { gap: 3px; }
+.status-ap .ap-pip { width: 10px; height: 10px; }
+.status-rule { color: #aa9d7e; font-size: 6.5px; white-space: nowrap; }
+
+.proposal-compact { flex: 0 0 auto; margin-bottom: 8px; }
+.proposal-toggle {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 10px; border-radius: 10px; cursor: pointer;
+  color: #3d2d1d; background: linear-gradient(145deg, #f3de9f, #dab762);
+  border: 2px solid #2b2117; box-shadow: inset 0 0 0 1px rgba(255,244,205,0.7), 0 3px 0 #080d0c;
+  font-size: 9px; font-weight: 900; text-align: left;
+}
+.proposal-toggle small { color: #6a4d25; font-size: 8px; font-weight: 800; white-space: nowrap; }
+.proposal-compact .proposal-stack { margin-top: 7px; margin-bottom: 0; }
+
+.node-card { margin-bottom: 9px; }
+.node-card-head { padding: 8px 10px; }
+.node-card-head strong { font-size: 18px; }
+.node-card-body { padding: 8px 9px 9px; }
+.node-quick-stats { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.node-quick-stats span {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 3px 6px; border-radius: 999px; background: rgba(92, 68, 39, 0.14);
+  border: 1px solid rgba(70, 49, 25, 0.24); color: #3d2d20; font-size: 8px; font-weight: 800;
+}
+
+.draft-dock {
+  position: sticky; bottom: 0; z-index: 6; margin-top: 11px; overflow: hidden;
+  border-radius: 13px; border: 2.5px solid #211810;
+  background: linear-gradient(145deg, #ead9ae, #cdb47d);
+  box-shadow: inset 0 0 0 1px rgba(255,245,213,0.7), 0 4px 0 #070c0b, 0 -6px 18px rgba(11,17,15,0.22);
+}
+.draft-summary-row { display: flex; align-items: center; gap: 6px; padding: 6px; }
+.draft-summary-toggle {
+  flex: 1; min-width: 0; padding: 3px 4px; border: 0; background: transparent;
+  color: #2d2117; text-align: left; cursor: pointer;
+}
+.draft-summary-toggle:disabled { cursor: default; opacity: 0.72; }
+.draft-summary-toggle > span { display: block; font-size: 10px; font-weight: 900; }
+.draft-summary-toggle small { display: block; margin-top: 3px; color: #635038; font-size: 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.draft-summary-toggle small b { color: #2d2117; }
+.draft-submit-btn { flex: 0 0 auto; padding: 8px 10px !important; font-size: 9px !important; border-radius: 9px !important; box-shadow: inset 0 1px 0 #ffe6a5, 0 3px 0 #4d3213 !important; }
+.draft-details { max-height: 190px; overflow-y: auto; padding: 7px; border-top: 2px solid rgba(75,56,33,0.42); background: rgba(246,234,201,0.55); }
+.draft-details .draft-list { padding: 0; }
+
+.map-label-btn {
+  position: absolute; z-index: 8; top: 10px; left: 10px;
+  padding: 5px 8px; border-radius: 999px;
+  border: 1.5px solid #b78d43; background: linear-gradient(#303b36, #1d2723);
+  color: #f4dfae; font-size: 8px; font-weight: 900; cursor: pointer;
+  box-shadow: 0 3px 0 #080d0c;
+}
+.map-label-btn.active { background: linear-gradient(#e3b54e, #bf862c); color: #27190d; border-color: #21160d; }
+.map-label-btn:hover { filter: brightness(1.08); }
+.node-label-bg, .node-label, .node-building-bg, .node-building-text { transition: opacity 0.14s ease; }
+#mapSvg.labels-hidden .node-group:not(.selected):not(.targetable) .node-label-bg,
+#mapSvg.labels-hidden .node-group:not(.selected):not(.targetable) .node-label,
+#mapSvg.labels-hidden .node-group:not(.selected):not(.targetable) .node-building-bg,
+#mapSvg.labels-hidden .node-group:not(.selected):not(.targetable) .node-building-text { opacity: 0; }
+#mapSvg.labels-hidden .map-terrain { opacity: 0.12; }
+#mapSvg.labels-hidden .map-terrain.faint { opacity: 0.07; }
+#mapSvg.labels-hidden .map-mountains { opacity: 0.34; }
+#mapSvg.labels-hidden .map-decoration { opacity: 0.13; }
+.map-edge-ink { stroke-width: 8.5; opacity: 0.36; }
+.map-edge { stroke-width: 4.1; }
+
+#mapSvg {
+  width: max(1180px, calc(100% + 80px));
+  height: auto;
+  aspect-ratio: 900 / 660;
+  min-width: 0;
+  max-width: none;
+}
+
+@media (max-width: 860px) {
+  .command-tabs button { font-size: 8px; }
+  .status-strip { padding: 5px 7px; margin-bottom: 6px; gap: 5px; }
+  .status-ap { gap: 4px; }
+  .status-ap b { font-size: 8px; }
+  .status-ap > span { font-size: 9px; }
+  .status-ap .ap-pip { width: 8px; height: 8px; }
+  .status-rule { font-size: 5.8px; }
+  .proposal-toggle { padding: 7px 8px; font-size: 8px; }
+  .proposal-toggle small { font-size: 7px; }
+  .node-card-head { padding: 7px 8px; }
+  .node-card-head strong { font-size: 17px; }
+  .node-card-body { padding: 7px 8px 8px; }
+  .node-quick-stats { margin-bottom: 6px; gap: 3px; }
+  .node-quick-stats span { padding: 2px 5px; font-size: 7px; }
+  .draft-dock { margin-top: 8px; }
+  .draft-summary-row { padding: 5px; }
+  .draft-summary-toggle > span { font-size: 9px; }
+  .draft-summary-toggle small { font-size: 6px; }
+  .draft-submit-btn { padding: 7px 8px !important; font-size: 8px !important; }
+  .draft-details { max-height: 155px; padding: 6px; }
+  .map-label-btn { top: 7px; left: 7px; padding: 4px 7px; font-size: 8px; box-shadow: 0 2px 0 #080d0c; }
+  .map-pan-tip { top: 7px; right: 7px; padding: 4px 7px; font-size: 7px; }
+  #mapSvg { width: 680px; height: 498px; min-width: 680px; aspect-ratio: auto; }
+}

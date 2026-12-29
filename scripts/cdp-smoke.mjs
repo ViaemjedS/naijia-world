@@ -103,12 +103,14 @@ const gameState = await evaluate(`(() => ({
 console.log('首回合界面状态:', JSON.stringify(gameState));
 
 // 接受 AI 在本回合派来的使者提议（如果存在）。
+const hasProposalToggle = await evaluate(`Boolean(document.querySelector('[data-action="toggle-proposals"]'))`);
+if (hasProposalToggle) await click('[data-action="toggle-proposals"]');
 const accepted = await evaluate(`(() => { const b = document.querySelector('[data-action="respond-proposal"][data-accept="1"]'); if (!b) return false; b.click(); return true; })()`);
 if (accepted) await sleep(350);
 
 // 在首都招募 2 兵。
 await click('[data-action="add-recruit"][data-node="21"]');
-await waitFor(`document.querySelectorAll('.draft-item').length === 1`);
+await waitFor(`document.querySelector('.draft-summary-toggle')?.textContent.includes('已安排 1 项')`);
 
 // 选择蜜泉村，派 3 兵占领西境粮仓（该方向没有 AI 会同时争夺）。
 await click('[data-node-id="14"]');
@@ -117,13 +119,17 @@ await waitFor(`document.querySelectorAll('#mapSvg .node-group.targetable').lengt
 await click('[data-node-id="12"]');
 await waitFor(`!document.querySelector('#troopPicker').classList.contains('hidden')`);
 await click('[data-action="confirm-move"]');
-await waitFor(`document.querySelectorAll('.draft-item').length === 2`);
+await waitFor(`document.querySelector('.draft-summary-toggle')?.textContent.includes('已安排 2 项')`);
 
 // 选择霜叶村，建造奶站。
 await click('[data-node-id="13"]');
 await click('[data-action="add-build"][data-node="13"]');
+await waitFor(`document.querySelector('.draft-summary-toggle')?.textContent.includes('已安排 3 项')`);
+await click('[data-action="toggle-draft"]');
 await waitFor(`document.querySelectorAll('.draft-item').length === 3`);
 await screenshot('game-deploy.png');
+await click('[data-action="toggle-draft"]');
+await waitFor(`document.querySelectorAll('.draft-item').length === 0`);
 
 // 派出使者界面检查。
 await click('[data-action="open-envoy"]');
@@ -133,6 +139,10 @@ await click('[data-action="close-modal"]');
 
 await click('[data-action="submit-orders"]');
 await waitFor(`document.querySelector('#roundPill')?.innerText.includes('第 2/')`);
+if (await evaluate(`Boolean(document.querySelector('.round-summary-card'))`)) {
+  await click('.round-summary-actions [data-action="close-modal"]');
+  await waitFor(`!document.querySelector('.round-summary-card')`);
+}
 await sleep(900);
 await screenshot('game-round2.png');
 

@@ -112,10 +112,12 @@
               <span><i class="legend-dot pass"></i>关隘</span>
               <span><i class="legend-dot village"></i>村落</span>
             </div>
+            <button type="button" id="panelToggleBtn" class="map-focus-btn" data-action="toggle-panel">🗺 专注地图</button>
           </div>
           <div class="map-wrap" id="mapWrap">
             <svg id="mapSvg" viewBox="0 0 900 660" role="img" aria-label="奶家世界战略地图"></svg>
             <div class="map-pan-tip">✥ 自由拖动</div>
+            <button type="button" id="mapLabelBtn" class="map-label-btn" data-action="toggle-labels" title="显示或隐藏地名">🏷</button>
             <div id="mapHint" class="map-hint hidden"></div>
             <div id="mapRoundSplash" class="round-splash hidden"></div>
             <div id="troopPicker" class="troop-picker hidden"></div>
@@ -126,6 +128,7 @@
         <aside class="command-panel">
           <div class="command-tabs" role="tablist">
             <button type="button" data-action="switch-tab" data-tab="orders" class="active">📜 部署</button>
+            <button type="button" data-action="switch-tab" data-tab="tactics">🎴 生肖<span id="zodiacBadge" class="tab-badge">0</span></button>
             <button type="button" data-action="switch-tab" data-tab="log">📣 战报</button>
             <button type="button" data-action="switch-tab" data-tab="realm">🏰 势力</button>
             <button type="button" data-action="switch-tab" data-tab="chat">💬 聊天</button>

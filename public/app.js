@@ -41,6 +41,8 @@ const state = {
   gameKey: null, lastRoundForSplash: null, resultDismissed: false,
   modalName: null, eventSource: null, eventSourceKey: '', netBusy: false, splashTimer: null,
   roomVersion: null, chatVersion: null, chatDraft: '', chatFocused: false, unreadChat: 0,
+  panelCollapsed: false,
+  mapLabels: window.innerWidth > 860, showProposals: false, showDraft: false,
 };
 
 const mapPan = {
@@ -162,6 +164,8 @@ function ensureFreshGameDraft(nextGame, previousGame) {
   state.draft = [];
   state.targeting = null;
   state.pendingMove = null;
+  state.showProposals = false;
+  state.showDraft = false;
   state.resultDismissed = false;
   const viewer = nextGame.players.find((p) => p.id === state.viewerId);
   const owned = nextGame.nodes.filter((n) => n.owner === state.viewerId);
@@ -242,6 +246,16 @@ function switchScreen() {
   $('#lobbyScreen').classList.toggle('hidden', state.screen !== 'lobby');
   $('#gameScreen').classList.toggle('hidden', state.screen !== 'game');
   window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function updatePanelCollapseUI() {
+  const screen = $('#gameScreen');
+  if (screen) screen.classList.toggle('panel-collapsed', Boolean(state.panelCollapsed));
+  const button = $('#panelToggleBtn');
+  if (button) {
+    button.innerHTML = state.panelCollapsed ? '🎮 展开指挥' : '🗺 专注地图';
+    button.title = state.panelCollapsed ? '展开指挥面板' : '收起指挥面板，专注观察地图';
+  }
 }
 
 function connectEvents(roomId) {
@@ -368,6 +382,7 @@ async function leaveRoom() {
   closeModal();
   state.room = null; state.game = null; state.viewerId = ''; state.gameKey = null;
   state.draft = []; state.targeting = null; state.pendingMove = null; state.selectedNode = null;
+  state.panelCollapsed = false;
   const url = new URL(location.href);
   url.searchParams.delete('room');
   history.replaceState({}, '', url.pathname);
@@ -562,12 +577,20 @@ function renderGame() {
   renderMap();
   renderPanel();
   if (state.pendingMove) renderTroopPicker();
+  updatePanelCollapseUI();
 }
 
 function renderMap() {
   const game = state.game;
   const svg = $('#mapSvg');
   svg.setAttribute('preserveAspectRatio', 'xMidYMid slice');
+  svg.classList.toggle('labels-hidden', !state.mapLabels);
+  const labelButton = $('#mapLabelBtn');
+  if (labelButton) {
+    labelButton.classList.toggle('active', state.mapLabels);
+    labelButton.textContent = state.mapLabels ? '🏷 地名' : '🏷';
+    labelButton.title = state.mapLabels ? '隐藏次要地名，简化地图' : '显示全部地名';
+  }
   const selected = state.selectedNode !== null ? nodeById(state.selectedNode) : null;
   const targetCandidates = new Set(state.targeting?.candidates || []);
   const edgesHtml = game.nodes.flatMap((a) => a.edges.filter((b) => b > a.id).map((b) => {
@@ -628,7 +651,7 @@ function renderMap() {
       <linearGradient id="parchmentMap" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e8d8ad"/><stop offset="0.48" stop-color="#d8c38f"/><stop offset="1" stop-color="#bca370"/></linearGradient>
       <radialGradient id="centerGlow"><stop offset="0" stop-color="#fff1b8" stop-opacity="0.72"/><stop offset="1" stop-color="#fff1b8" stop-opacity="0"/></radialGradient>
       <radialGradient id="mapVignette"><stop offset="0.55" stop-color="#1b1712" stop-opacity="0"/><stop offset="1" stop-color="#1b1712" stop-opacity="0.32"/></radialGradient>
-      <pattern id="mapDots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1" fill="#463923" opacity="0.2"/></pattern>
+      <pattern id="mapDots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="0.9" fill="#463923" opacity="0.12"/></pattern>
     </defs>
     <rect width="900" height="660" fill="url(#parchmentMap)" />
     <rect width="900" height="660" fill="url(#mapDots)" />
@@ -801,13 +824,15 @@ function validateDraftAddition(order, player = viewerPlayer()) {
   return '';
 }
 
-function tryAddOrder(order) {
+function tryAddOrder(order, options = {}) {
   const error = validateDraftAddition(order);
   if (error) { showToast(error, 'error'); return false; }
+  const hadTargeting = Boolean(state.targeting);
   state.draft.push(order);
   state.pendingMove = null;
   state.targeting = null;
-  renderMap();
+  if (options.switchTab) state.activeTab = options.switchTab;
+  if (options.refreshMap || hadTargeting) renderMap();
   renderPanel();
   return true;
 }
@@ -862,38 +887,45 @@ function renderPanel() {
   const pendingForMe = game.proposals.filter((p) => p.to === viewer.id && p.status === 'pending');
   const style = `--f-color:${f.color};--f-soft:${f.soft};--f-dark:${f.dark}`;
 
-  const resourceHero = `<div class="resource-hero f-${viewer.faction}" style="${style}">
-    <div class="resource-hero-id"><b>${f.icon}</b><div><strong>${esc(viewer.name)}</strong><small>${f.name} · ${f.style}</small></div></div>
-    <div class="resource-metrics">
-      <div class="metric"><b>${viewer.food - totals.food}<small style="display:inline;font-size:8px;opacity:.6">/${viewer.food}</small></b><small>🌾 粮食</small></div>
-      <div class="metric"><b>${viewer.energy - totals.energy}<small style="display:inline;font-size:8px;opacity:.6">/${viewer.energy}</small></b><small>⚡ ${f.energy}</small></div>
-      <div class="metric"><b>${ownedNodesOf(viewer.id).length}</b><small>🏰 据点</small></div>
-    </div>
-  </div>
-  <div class="ap-line" title="行动点在每回合开始时按粮食总量锁定：0–3 粮=2 点，4–7 粮=3 点，8–11 粮=4 点，12 粮以上=5 点。"><span>粮仓决定行动点 · 剩余 ${remainingAp}/${viewer.ap}</span><div class="ap-side"><div class="ap-pips">${Array.from({ length: viewer.ap }, (_, i) => `<i class="ap-pip ${i < remainingAp ? 'on' : i < viewer.ap ? 'draft' : ''}"></i>`).join('')}</div><small class="ap-next">4/8/12粮→3/4/5点</small></div></div>`;
+  const statusStrip = `<div class="status-strip f-${viewer.faction}" style="${style}" title="行动点在每回合开始时按粮食总量锁定：0–3 粮=2 点，4–7 粮=3 点，8–11 粮=4 点，12 粮以上=5 点。">
+    <div class="status-ap"><b>行动点</b><span>${remainingAp}/${viewer.ap}</span><div class="ap-pips">${Array.from({ length: viewer.ap }, (_, i) => `<i class="ap-pip ${i < remainingAp ? 'on' : !viewer.submitted && i < viewer.ap ? 'draft' : ''}"></i>`).join('')}</div></div>
+    <small class="status-rule">粮仓阈值 4 / 8 / 12 → 3 / 4 / 5 点</small>
+  </div>`;
 
-  const proposalHtml = pendingForMe.length ? `<div class="proposal-stack">${pendingForMe.map((p) => {
+  const proposalCards = pendingForMe.map((p) => {
     const from = playerById(p.from);
     const ff = from ? FACTIONS[from.faction] : null;
     const duration = p.duration ? `，有效期 ${p.duration} 回合（至第 ${p.round + p.duration - 1} 回合结束）` : '，持续至任一方发出解除通知';
     return `<div class="proposal-card"><strong>🕊 ${esc(from?.name)} 的使者求见</strong><p>对方提议签订「${TREATY_NAMES[p.type]}」${duration}。接受后立即生效。</p>
       <div class="proposal-actions"><button class="mini-btn accept" data-action="respond-proposal" data-proposal="${p.id}" data-accept="1">接受协议</button><button class="mini-btn reject" data-action="respond-proposal" data-proposal="${p.id}" data-accept="0">婉拒</button></div></div>`;
-  }).join('')}</div>` : '';
+  }).join('');
+  const proposalHtml = pendingForMe.length ? `<div class="proposal-compact">
+    <button type="button" class="proposal-toggle" data-action="toggle-proposals"><span>🕊 ${pendingForMe.length} 项外交提议待回应</span><small>${state.showProposals ? '收起' : '查看回应'} ${state.showProposals ? '▴' : '▾'}</small></button>
+    ${state.showProposals ? `<div class="proposal-stack">${proposalCards}</div>` : ''}
+  </div>` : '';
 
   let body = '';
   if (state.activeTab === 'log') body = renderLogTab();
   else if (state.activeTab === 'realm') body = renderRealmTab(proposalHtml);
+  else if (state.activeTab === 'tactics') body = renderTacticsTab(viewer);
   else if (state.activeTab === 'chat') {
     state.unreadChat = 0;
     body = renderChatTab();
   }
   else body = proposalHtml + renderOrdersTab(viewer, totals);
   panel.classList.toggle('chat-mode', state.activeTab === 'chat');
-  panel.innerHTML = resourceHero + body;
+  panel.classList.toggle('tactics-mode', state.activeTab === 'tactics');
+  panel.innerHTML = statusStrip + body;
   const tabs = $$('.command-tabs button');
   tabs.forEach((tab) => tab.classList.toggle('active', tab.dataset.tab === state.activeTab));
   const logTab = $('.command-tabs button[data-tab="log"]');
   if (logTab) logTab.classList.toggle('has-notice', pendingForMe.length > 0 && state.activeTab !== 'orders');
+  const zodiacBadge = $('#zodiacBadge');
+  if (zodiacBadge) {
+    const count = viewer.hand?.length || 0;
+    zodiacBadge.textContent = String(count);
+    zodiacBadge.classList.toggle('hidden', count === 0);
+  }
   updateChatTabNotice();
   if (state.activeTab === 'chat') {
     requestAnimationFrame(() => {
@@ -927,7 +959,6 @@ function renderOrdersTab(viewer, totals) {
   const selected = state.selectedNode !== null ? nodeById(state.selectedNode) : null;
   const ownSelected = selected?.owner === viewer.id;
   let html = '';
-  html += renderTacticHand(viewer);
 
   if (!selected) {
     html += `<div class="empty-guide"><span class="guide-icon">👆</span><strong>选择一座己方据点</strong><p>点击地图上的高亮据点，可招募、建设、行军或发动阵营专属能力。</p></div>`;
@@ -935,14 +966,11 @@ function renderOrdersTab(viewer, totals) {
     const owner = playerById(selected.owner);
     const of = factionOfPlayer(owner);
     const nodeStyle = owner ? `--node-color:${of.color};--node-soft:${of.soft}` : '--node-color:#a39a89;--node-soft:#ece6d8';
+    const yieldValue = selected.owner ? 1 + ((selected.type === 'capital' || selected.type === 'granary') ? 1 : 0) + (selected.level > 0 ? 1 : 0) + (selected.building === 'faction' && owner?.faction === 'pear' ? 1 : 0) : 0;
     html += `<div class="node-card" style="${nodeStyle}">
       <div class="node-card-head"><span class="node-card-icon">${NODE_GLYPHS[selected.type] || '村'}</span><div><strong>${esc(selected.name)}</strong><small>${NODE_NAMES[selected.type]} · ${owner ? `${esc(owner.name)}（${of.name}）` : '无主之地'}</small></div></div>
       <div class="node-card-body">
-        <div class="node-stats">
-          <div class="node-stat"><b>⚔ ${selected.troops}/${selected.capacity}</b><small>驻军 / 上限</small></div>
-          <div class="node-stat"><b>🌾 ${selected.owner ? 1 + ((selected.type === 'capital' || selected.type === 'granary') ? 1 : 0) + (selected.level > 0 ? 1 : 0) + (selected.building === 'faction' && owner?.faction === 'pear' ? 1 : 0) : 0}</b><small>每回合粮产</small></div>
-          <div class="node-stat"><b>🛡 ${selected.owner ? nodeDefenseBonusClient(selected) : 0}</b><small>地形与建筑防御</small></div>
-        </div>
+        <div class="node-quick-stats"><span>⚔ ${selected.troops}/${selected.capacity}</span><span>🌾 ${yieldValue}</span><span>🛡 ${selected.owner ? nodeDefenseBonusClient(selected) : 0}</span>${selected.building === 'faction' ? `<span>🏗 ${f.building}</span>` : ''}${selected.level > 0 ? '<span>🏘 城镇</span>' : ''}</div>
         ${ownSelected ? renderNodeActions(selected, viewer, totals) : `<div class="btn-note" style="margin:0;text-align:center">${selected.owner ? `这是 ${esc(owner?.name)} 的据点。进攻需要在拓荒期结束后派兵前往。` : '这是无主据点。点击相邻的己方据点，再使用「行军 / 进攻」派兵占领。'}</div>`}
       </div>
     </div>`;
@@ -953,7 +981,7 @@ function renderOrdersTab(viewer, totals) {
   return html;
 }
 
-function renderTacticHand(viewer) {
+function renderTacticsTab(viewer) {
   const hand = viewer.hand || [];
   const chosen = state.draft.find((order) => order.type === 'tactic');
   const cards = hand.map((card) => {
@@ -966,9 +994,16 @@ function renderTacticHand(viewer) {
       <span class="tactic-card-tag">${played ? '已打出' : '0 行动点'}</span>
     </button>`;
   }).join('');
-  return `<div class="panel-section tactic-section">
-    <div class="section-title"><h3>🎴 十二生肖手牌</h3><small>开局 2 张 · 每回合抽 1 张 · 最多留 3 张 · 免费打出 1 张</small></div>
-    <div class="tactic-hand">${cards || '<div class="no-tactic">手牌已用完，下回合会再抽一张。</div>'}</div>
+  const copied = state.game?.roundStartTacticType ? TACTICS[state.game.roundStartTacticType] : null;
+  return `<div class="tactics-page">
+    <div class="tactics-overview">
+      <div><strong>十二生肖手牌</strong><small>开局 2 张 · 每回合抽 1 张 · 最多留 3 张 · 每回合免费打出 1 张</small></div>
+      <span class="tactics-count">${hand.length}/3</span>
+    </div>
+    ${chosen ? '<div class="tactics-chosen-note">已选择一张生肖牌，切回「部署」继续安排行动。</div>' : ''}
+    ${copied && hand.some((card) => card.type === 'monkey') ? `<div class="tactics-monkey-note">🐵 本局上一张生肖牌是「${copied.name}」，申猴·变化会复制它。</div>` : ''}
+    <div class="tactics-list">${cards || '<div class="no-tactic">手牌已用完，下回合会再抽一张。</div>'}</div>
+    <div class="tactics-footnote">对手只能看到你的手牌数量。新回合开始时会自动补抽到最多 3 张。</div>
   </div>`;
 }
 
@@ -1006,26 +1041,26 @@ function renderNodeActions(node, viewer, totals) {
   if (viewer.faction === 'dragon') {
     const targets = hasDragonNurtureTarget(node);
     const used = state.draft.some((o) => o.type === 'special' && o.kind === 'nurture');
-    const disabled = !targets.length || used || !canAfford(viewer, totals, 1, 2);
-    specialBtn = `<button class="action-btn special wide ${state.targeting?.kind === 'nurture' && state.targeting.from === node.id ? 'active-mode' : ''}" data-action="begin-nurture" data-node="${node.id}" ${disabled ? 'disabled' : ''}><span class="cost-tag">1 行动点 · 2 粮</span><strong>🐉 哺育新据点</strong><small>${used ? '本回合已使用' : targets.length ? `可选择：${targets.map((n) => n.name).join('、')}` : '需要相邻的无主据点'}</small></button>`;
+    if (targets.length && !used) {
+      const disabled = !canAfford(viewer, totals, 1, 2);
+      specialBtn = `<button class="action-btn special wide ${state.targeting?.kind === 'nurture' && state.targeting.from === node.id ? 'active-mode' : ''}" data-action="begin-nurture" data-node="${node.id}" ${disabled ? 'disabled' : ''}><span class="cost-tag">1 行动点 · 2 粮</span><strong>🐉 哺育新据点</strong><small>可选择：${targets.map((n) => n.name).join('、')}</small></button>`;
+    }
   } else if (viewer.faction === 'bull') {
     const charged = state.draft.some((o) => o.type === 'special' && o.kind === 'charge' && o.nodeId === node.id);
-    const disabled = charged || !canAfford(viewer, totals, 1, 0, 3);
-    specialBtn = `<button class="action-btn special wide" data-action="add-charge" data-node="${node.id}" ${disabled ? 'disabled' : ''}><span class="cost-tag">1 行动点 · 3 牛劲</span><strong>🐮 牛角冲阵</strong><small>${charged ? '该据点已准备冲阵' : '本回合此据点攻防 +3'}</small></button>`;
+    if (!charged && canAfford(viewer, totals, 1, 0, 3)) {
+      specialBtn = `<button class="action-btn special wide" data-action="add-charge" data-node="${node.id}"><span class="cost-tag">1 行动点 · 3 牛劲</span><strong>🐮 牛角冲阵</strong><small>本回合此据点攻防 +3</small></button>`;
+    }
   } else if (viewer.faction === 'rat') {
     const targets = validStealTargets(node, viewer);
-    const disabled = !targets.length || !canAfford(viewer, totals, 1);
-    const reason = isPeaceRound() ? `第 ${state.game.peaceRounds + 1} 回合开战后可用` : targets.length ? `可搬运：${targets.map((n) => n.name).join('、')}` : '需要相邻且无敌对协议的玩家据点';
-    specialBtn = `<button class="action-btn special wide ${state.targeting?.kind === 'steal' && state.targeting.from === node.id ? 'active-mode' : ''}" data-action="begin-steal" data-node="${node.id}" ${disabled ? 'disabled' : ''}><span class="cost-tag">1 行动点</span><strong>🐭 搬运粮草</strong><small>${reason}</small></button>`;
-  } else {
-    const cost = researchCost(totals.schools.craft);
-    specialBtn = `<button class="action-btn special wide" data-action="quick-research" data-school="craft" ${cost > 96 || !canAfford(viewer, totals, 1, 0, cost) ? 'disabled' : ''}><span class="cost-tag">1 行动点 · ${cost > 96 ? '—' : cost + ' 灵感'}</span><strong>🍐 梨园研习</strong><small>在下方选择流派，提高长期发展能力</small></button>`;
+    if (targets.length && canAfford(viewer, totals, 1)) {
+      specialBtn = `<button class="action-btn special wide ${state.targeting?.kind === 'steal' && state.targeting.from === node.id ? 'active-mode' : ''}" data-action="begin-steal" data-node="${node.id}"><span class="cost-tag">1 行动点</span><strong>🐭 搬运粮草</strong><small>可搬运：${targets.map((n) => n.name).join('、')}</small></button>`;
+    }
   }
 
   return `<div class="action-grid">
     <button class="action-btn" data-action="add-recruit" data-node="${node.id}" ${recruitDisabled ? 'disabled' : ''}><span class="cost-tag">1 行动点 · 2 粮</span><strong>🛡️ 招募 2 兵</strong><small>${node.troops + 2 > node.capacity ? '驻军已达容量上限' : '新兵本回合只参与防守'}</small></button>
-    <button class="action-btn" data-action="add-build" data-node="${node.id}" ${buildDisabled ? 'disabled' : ''}><span class="cost-tag">1 行动点 · ${factionBuildCost} 粮</span><strong>🏗️ 建造${f.building}</strong><small>${node.building ? '此处已有阵营建筑' : buildLimited ? '已达到 3 座上限' : buildDrafted ? '本回合此据点已安排建设' : f.building === '地道口' ? '连通其他地道口' : f.building === '梨园' ? '增加粮产与灵感' : f.building === '牛角堡' ? '+2 防御并增加容量' : '+1 防御并保护奶链'}</small></button>
-    <button class="action-btn" data-action="add-upgrade" data-node="${node.id}" ${upgradeDisabled ? 'disabled' : ''}><span class="cost-tag">1 行动点 · 3 粮</span><strong>🏘️ 升级城镇</strong><small>${node.level > 0 ? '已完成升级' : '+1 粮产 · +2 驻军上限 · +1 防御'}</small></button>
+    ${!node.building && !buildLimited && !buildDrafted ? `<button class="action-btn" data-action="add-build" data-node="${node.id}" ${buildDisabled ? 'disabled' : ''}><span class="cost-tag">1 行动点 · ${factionBuildCost} 粮</span><strong>🏗️ 建造${f.building}</strong><small>${f.building === '地道口' ? '连通其他地道口' : f.building === '梨园' ? '增加粮产与灵感' : f.building === '牛角堡' ? '+2 防御并增加容量' : '+1 防御并保护奶链'}</small></button>` : ''}
+    ${node.level === 0 && !buildDrafted ? `<button class="action-btn" data-action="add-upgrade" data-node="${node.id}" ${upgradeDisabled ? 'disabled' : ''}><span class="cost-tag">1 行动点 · 3 粮</span><strong>🏘️ 升级城镇</strong><small>+1 粮产 · +2 驻军上限 · +1 防御</small></button>` : ''}
     <button class="action-btn ${inMoveMode ? 'active-mode' : ''}" data-action="begin-move" data-node="${node.id}" ${moveDisabled ? 'disabled' : ''}><span class="cost-tag">1 行动点</span><strong>⚔️ 行军 / 进攻</strong><small>${avail < 1 ? '没有可派出的兵力' : inMoveMode ? '请在地图上选择高亮目标' : `可派出最多 ${avail} 兵`}</small></button>
     ${renderRatTunnelButton(node, viewer, totals)}
     ${specialBtn}
@@ -1038,8 +1073,9 @@ function renderRatTunnelButton(node, viewer, totals) {
   const tunnels = ownedNodesOf(viewer.id).filter((n) => n.building === 'faction');
   if (node.building !== 'faction') return '';
   const destinations = tunnels.filter((n) => n.id !== node.id);
+  if (!destinations.length) return '';
   const active = state.targeting?.kind === 'tunnel' && state.targeting.from === node.id;
-  return `<button class="action-btn wide ${active ? 'active-mode' : ''}" data-action="begin-tunnel" data-node="${node.id}" ${destinations.length < 1 || availableTroops(node) < 1 || !canAfford(viewer, totals, 1) ? 'disabled' : ''}><span class="cost-tag">1 行动点</span><strong>🕳️ 地道换防</strong><small>${destinations.length ? `可调往：${destinations.map((n) => n.name).join('、')}` : '至少需要两座己方地道口'}</small></button>`;
+  return `<button class="action-btn wide ${active ? 'active-mode' : ''}" data-action="begin-tunnel" data-node="${node.id}" ${availableTroops(node) < 1 || !canAfford(viewer, totals, 1) ? 'disabled' : ''}><span class="cost-tag">1 行动点</span><strong>🕳️ 地道换防</strong><small>可调往：${destinations.map((n) => n.name).join('、')}</small></button>`;
 }
 
 function renderResearchCards(viewer, totals) {
@@ -1059,14 +1095,21 @@ function renderResearchCards(viewer, totals) {
 }
 
 function renderDraftBox(viewer, totals) {
-  const orderItems = state.draft.length ? state.draft.map((order, index) => {
+  const orderItems = state.draft.map((order, index) => {
     const d = orderDescription(order);
     return `<div class="draft-item"><span class="order-icon">${d.icon}</span><span class="order-text"><b>${d.area}</b> · ${d.text}</span><button class="remove-order" title="移除指令" data-action="remove-order" data-index="${index}">×</button></div>`;
-  }).join('') : '<div class="draft-empty">还没有安排指令，可以空过本回合。</div>';
-  return `<div class="draft-box">
-    <div class="draft-head"><strong>本回合部署 · ${state.draft.length} 项</strong><div class="cost-strip"><span>行动点 <b>${totals.ap}</b></span><span>粮 <b>${totals.food < 0 ? `+${-totals.food}` : totals.food}</b></span><span>${FACTIONS[viewer.faction].energy} <b>${totals.energy < 0 ? `+${-totals.energy}` : totals.energy}</b></span></div></div>
-    <div class="draft-list">${orderItems}</div>
-    <div class="submit-wrap"><button class="primary-btn" data-action="submit-orders">🔒 ${state.draft.length ? '锁定部署并结算' : '跳过本回合'}</button></div>
+  }).join('');
+  const count = state.draft.length;
+  const open = Boolean(state.showDraft && count);
+  return `<div class="draft-dock ${open ? 'open' : ''}">
+    <div class="draft-summary-row">
+      <button type="button" class="draft-summary-toggle" data-action="toggle-draft" ${count ? '' : 'disabled'}>
+        <span>📜 ${count ? `已安排 ${count} 项` : '尚未安排指令'}</span>
+        <small><b>${totals.ap}</b> 行动点 · 粮 <b>${totals.food < 0 ? `+${-totals.food}` : totals.food}</b> · ${FACTIONS[viewer.faction].energy} <b>${totals.energy < 0 ? `+${-totals.energy}` : totals.energy}</b> ${count ? (open ? '▴' : '▾') : ''}</small>
+      </button>
+      <button class="primary-btn draft-submit-btn" data-action="submit-orders">${count ? '🔒 锁定部署' : '跳过回合'}</button>
+    </div>
+    ${open ? `<div class="draft-details"><div class="draft-list">${orderItems}</div></div>` : ''}
   </div>`;
 }
 
@@ -1429,6 +1472,9 @@ async function handleAction(action, el, event) {
       renderPanel();
       break;
     }
+    case 'toggle-proposals': state.showProposals = !state.showProposals; renderPanel(); break;
+    case 'toggle-draft': state.showDraft = !state.showDraft; renderPanel(); break;
+    case 'toggle-labels': state.mapLabels = !state.mapLabels; renderMap(); break;
     case 'send-chat': {
       const input = $('#chatInput');
       const text = String(input?.value ?? state.chatDraft ?? '').trim();
@@ -1451,7 +1497,10 @@ async function handleAction(action, el, event) {
     case 'add-upgrade': tryAddOrder({ type: 'build', nodeId: Number(el.dataset.node), kind: 'upgrade' }); break;
     case 'add-charge': tryAddOrder({ type: 'special', kind: 'charge', nodeId: Number(el.dataset.node) }); break;
     case 'add-research': tryAddOrder({ type: 'special', kind: 'research', school: el.dataset.school }); break;
-    case 'play-tactic': tryAddOrder({ type: 'tactic', cardId: el.dataset.card }); break;
+    case 'play-tactic': {
+      tryAddOrder({ type: 'tactic', cardId: el.dataset.card }, { switchTab: 'orders' });
+      break;
+    }
     case 'quick-research': state.activeTab = 'orders'; showToast('请在「流派研习」区域选择要研究的流派。'); renderPanel(); break;
     case 'begin-move': {
       const node = nodeById(el.dataset.node);
@@ -1484,12 +1533,13 @@ async function handleAction(action, el, event) {
       const pm = state.pendingMove;
       if (!pm) break;
       state.pendingMove = null; state.targeting = null; renderTroopPicker();
-      tryAddOrder({ type: 'move', from: pm.from, to: pm.to, troops: pm.count });
+      tryAddOrder({ type: 'move', from: pm.from, to: pm.to, troops: pm.count }, { refreshMap: true });
       break;
     }
     case 'remove-order': {
       state.draft.splice(Number(el.dataset.index), 1);
-      renderMap(); renderPanel(); break;
+      if (!state.draft.length) state.showDraft = false;
+      renderPanel(); break;
     }
     case 'submit-orders': {
       if (!state.room || !viewerPlayer()) break;
@@ -1514,6 +1564,10 @@ async function handleAction(action, el, event) {
       break;
     }
     case 'open-game-menu': openGameMenu(); break;
+    case 'toggle-panel':
+      state.panelCollapsed = !state.panelCollapsed;
+      updatePanelCollapseUI();
+      break;
     case 'reopen-result': openResultModal(); break;
     case 'rematch': {
       await runApi(`/api/rooms/${state.room.id}/rematch`, { clientId: state.clientId }, '已回到房间大厅，可以再来一局。');

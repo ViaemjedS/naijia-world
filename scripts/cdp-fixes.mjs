@@ -117,6 +117,32 @@ console.log('拖拽前地图状态:', JSON.stringify(beforePan));
 if (beforePan.scrollWidth <= beforePan.clientWidth) throw new Error('手机地图没有形成可滚动宽度');
 if (beforePan.scrollHeight <= beforePan.clientHeight) throw new Error('手机地图没有形成可滚动高度');
 
+const labelBefore = await evaluate(`({ hidden: document.querySelector('#mapSvg').classList.contains('labels-hidden'), active: document.querySelector('#mapLabelBtn').classList.contains('active') })`);
+await click('[data-action="toggle-labels"]');
+await waitFor(`!document.querySelector('#mapSvg').classList.contains('labels-hidden')`);
+const labelShown = await evaluate(`document.querySelector('#mapLabelBtn').classList.contains('active')`);
+await click('[data-action="toggle-labels"]');
+await waitFor(`document.querySelector('#mapSvg').classList.contains('labels-hidden')`);
+console.log('地图地名显隐:', JSON.stringify({ before: labelBefore, shown: labelShown }));
+if (!labelBefore.hidden || labelBefore.active || !labelShown) throw new Error('地图地名简洁模式开关不正确');
+
+const proposalBefore = await evaluate(`({ toggle: Boolean(document.querySelector('.proposal-toggle')), cards: document.querySelectorAll('.proposal-card').length })`);
+if (proposalBefore.toggle) {
+  await click('[data-action="toggle-proposals"]');
+  await waitFor(`document.querySelectorAll('.proposal-card').length > 0`);
+  await click('[data-action="toggle-proposals"]');
+  await waitFor(`document.querySelectorAll('.proposal-card').length === 0`);
+  console.log('外交提议折叠:', JSON.stringify({ before: proposalBefore, expanded: true }));
+}
+
+await click('[data-action="toggle-panel"]');
+await waitFor(`document.querySelector('#gameScreen').classList.contains('panel-collapsed')`);
+const collapsedState = await evaluate(`(() => ({ panelHidden: getComputedStyle(document.querySelector('.command-panel')).display === 'none', mapWidth: Math.round(document.querySelector('#mapWrap').getBoundingClientRect().width), mapHeight: Math.round(document.querySelector('#mapWrap').getBoundingClientRect().height) }))()`);
+await click('[data-action="toggle-panel"]');
+await waitFor(`!document.querySelector('#gameScreen').classList.contains('panel-collapsed')`);
+console.log('专注地图模式:', JSON.stringify(collapsedState));
+if (!collapsedState.panelHidden || collapsedState.mapHeight <= beforePan.rect.h) throw new Error('收起指挥台后地图没有获得更大观察空间');
+
 const y = beforePan.rect.y + Math.round(beforePan.rect.h / 2);
 await touchDrag(330, y, 55, y, 12);
 await sleep(650);
@@ -158,14 +184,22 @@ if (!chatState.inputCleared || !chatState.mapNotRebuilt || !chatState.composerVi
 
 await screenshot('game-chat-mobile.png');
 
-await click('[data-action="switch-tab"][data-tab="orders"]');
-await waitFor(`document.querySelectorAll('.tactic-card').length === 2`);
-await click('.tactic-card');
+await click('[data-action="switch-tab"][data-tab="tactics"]');
+await waitFor(`document.querySelectorAll('.tactics-list .tactic-card').length === 2`);
+await click('.tactics-list .tactic-card');
+await waitFor(`document.querySelector('.draft-summary-toggle')?.textContent.includes('已安排 1 项')`);
+const collapsedDraftItems = await evaluate(`document.querySelectorAll('.draft-item').length`);
+await click('[data-action="toggle-draft"]');
 await waitFor(`document.querySelectorAll('.draft-item').length === 1 && document.querySelector('.draft-item')?.textContent.includes('生肖')`);
+console.log('部署清单折叠:', JSON.stringify({ collapsedItems: collapsedDraftItems, expanded: true }));
+if (collapsedDraftItems !== 0) throw new Error('部署清单默认没有保持折叠');
+await click('[data-action="switch-tab"][data-tab="tactics"]');
+await waitFor(`document.querySelector('.tactics-list .tactic-card.played')`);
 const tacticState = await evaluate(`(() => ({ played: Boolean(document.querySelector('.tactic-card.played')), allLocked: [...document.querySelectorAll('.tactic-card')].every(card => card.disabled) }))()`);
 console.log('战术手牌状态:', JSON.stringify(tacticState));
 if (!tacticState.played || !tacticState.allLocked) throw new Error('战术牌打出状态不正确');
 await screenshot('game-tactics-mobile.png');
+await click('[data-action="switch-tab"][data-tab="orders"]');
 
 await click('[data-action="submit-orders"]');
 await waitFor(`document.querySelector('.round-summary-card')`, 10000);
@@ -182,6 +216,7 @@ await screenshot('round-summary-mobile.png');
 
 await click('.round-summary-actions [data-action="close-modal"]');
 await waitFor(`!document.querySelector('.round-summary-card')`);
+await click('[data-action="switch-tab"][data-tab="tactics"]');
 await waitFor(`document.querySelectorAll('.tactic-card').length >= 2`);
 const nextRound = await evaluate(`({ round: document.querySelector('#roundPill')?.innerText, hand: document.querySelectorAll('.tactic-card').length })`);
 console.log('进入下一回合:', JSON.stringify(nextRound));

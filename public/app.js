@@ -14,6 +14,8 @@ const NODE_ICONS = { sanctuary: '✨', granary: '🌾', pass: '⛰️', village:
 const NODE_NAMES = { sanctuary: '圣所', granary: '粮仓', pass: '关隘', village: '村落', capital: '王城', camp: '遗落营地' };
 const NODE_GLYPHS = { sanctuary: '圣', granary: '粮', pass: '关', village: '村', capital: '都', camp: '营' };
 const FACTION_SEALS = { dragon: '奶', bull: '牛', rat: '鼠', pear: '梨' };
+const NODE_TYPE_COLORS = { sanctuary: '#b97820', granary: '#a76828', pass: '#68736a', village: '#54805f', capital: '#a4523f', camp: '#796952' };
+const NODE_TYPE_SOFT = { sanctuary: '#f8e5b7', granary: '#f3dcb9', pass: '#e0e4db', village: '#dcebdc', capital: '#f2d4c9', camp: '#e7decf' };
 const TREATY_NAMES = { nap: '互不侵犯', trade: '贸易协定', alliance: '正式同盟' };
 const NPC_ORDER = { nap: 6, alliance: 9 };
 const TACTICS = {
@@ -577,51 +579,83 @@ function renderMap() {
       if (a.id === selected.id && targetCandidates.has(b)) cls += ' edge-target';
       if (b === selected.id && targetCandidates.has(a)) cls += ' edge-target';
     }
-    return `<line class="${cls}" x1="${a.x}" y1="${a.y}" x2="${n2.x}" y2="${n2.y}" />`;
+    const dx = n2.x - a.x;
+    const dy = n2.y - a.y;
+    const bend = (((a.id * 17 + b * 31) % 7) - 3) * 0.014;
+    const cx = (a.x + n2.x) / 2 - dy * bend;
+    const cy = (a.y + n2.y) / 2 + dx * bend;
+    const d = `M ${a.x} ${a.y} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${n2.x} ${n2.y}`;
+    return `<path class="map-edge-ink" d="${d}" /><path class="${cls}" d="${d}" />`;
   })).join('');
+
+  const octagon = (radius) => Array.from({ length: 8 }, (_, index) => {
+    const angle = Math.PI / 8 + index * Math.PI / 4;
+    return `${(Math.cos(angle) * radius).toFixed(1)},${(Math.sin(angle) * radius).toFixed(1)}`;
+  }).join(' ');
 
   const nodesHtml = game.nodes.map((node) => {
     const owner = playerById(node.owner);
     const faction = factionOfPlayer(owner);
-    const color = faction?.color || '#9f9788';
-    const soft = faction?.soft || '#ece5d7';
+    const color = faction?.color || NODE_TYPE_COLORS[node.type] || '#8b806b';
+    const soft = faction?.soft || NODE_TYPE_SOFT[node.type] || '#e7decf';
     const selectedCls = selected?.id === node.id ? 'selected' : '';
     const targetable = targetCandidates.has(node.id);
     const attackTarget = targetable && node.owner && node.owner !== state.viewerId;
     const isYou = node.owner === state.viewerId;
     const classes = ['node-group', selectedCls, targetable ? 'targetable' : '', attackTarget ? 'attack-target' : '', node.type === 'sanctuary' ? 'is-sanctuary' : '', state.targeting && !targetable ? 'no-pointer' : ''].filter(Boolean).join(' ');
-    const ownerBadge = owner ? `<circle class="node-owner-badge-bg" cx="26" cy="-25" r="10" />
-      <text class="node-owner-icon" x="26" y="-24.5">${FACTION_SEALS[owner.faction] || '领'}</text>` : '';
-    const buildingBadge = node.building === 'faction' ? `<circle class="node-building-bg" cx="-27" cy="16" r="10" />
-      <text class="node-building-text" x="-27" y="16.5">${{ dragon: '奶', bull: '堡', rat: '洞', pear: '梨' }[owner?.faction] || '建'}</text>` : '';
-    const levelBadge = node.level > 0 ? `<circle cx="-27" cy="-25" r="9" fill="#f2b941" stroke="#fff8e9" stroke-width="2" />
-      <text x="-27" y="-24.5" text-anchor="middle" dominant-baseline="central" style="font-size:10px;pointer-events:none">★</text>` : '';
+    const ownerBadge = owner ? `<circle class="node-owner-badge-bg" cx="25" cy="-24" r="9.5" />
+      <text class="node-owner-icon" x="25" y="-23.5">${FACTION_SEALS[owner.faction] || '领'}</text>` : '';
+    const buildingBadge = node.building === 'faction' ? `<circle class="node-building-bg" cx="-26" cy="15" r="9.5" />
+      <text class="node-building-text" x="-26" y="15.5">${{ dragon: '奶', bull: '堡', rat: '洞', pear: '梨' }[owner?.faction] || '建'}</text>` : '';
+    const levelBadge = node.level > 0 ? `<circle cx="-26" cy="-24" r="9" fill="#f2b941" stroke="#241f1a" stroke-width="2" />
+      <text x="-26" y="-23.5" text-anchor="middle" dominant-baseline="central" style="font-size:10px;pointer-events:none">★</text>` : '';
     const targetRing = (selectedCls || targetable) ? '' : 'style="display:none"';
     return `<g class="${classes}" data-node-id="${node.id}" style="--node-color:${color};--node-soft:${soft}" transform="translate(${node.x} ${node.y})">
-      <circle class="node-shadow" r="31" />
-      <circle class="node-selected-ring" r="41" ${targetRing} />
-      <circle class="node-halo" r="31" />
-      <circle class="node-core" r="22" />
+      <circle class="node-selected-ring" r="39" ${targetRing} />
+      <polygon class="node-shadow" points="${octagon(30)}" transform="translate(0 4)" />
+      <polygon class="node-halo" points="${octagon(30)}" />
+      <polygon class="node-core" points="${octagon(21)}" />
       <text class="node-icon" x="0" y="4">${NODE_GLYPHS[node.type] || '村'}</text>
-      <text class="node-label" x="0" y="49">${esc(node.name)}</text>
+      <rect class="node-label-bg" x="-28" y="35" width="56" height="16" rx="4" />
+      <text class="node-label" x="0" y="46.5">${esc(node.name)}</text>
       ${ownerBadge}${buildingBadge}${levelBadge}
-      <rect class="node-troops-bg" x="9" y="17" width="29" height="18" rx="9" />
-      <text class="node-troops-text" x="23.5" y="26.5">⚔ ${node.troops}</text>
+      <rect class="node-troops-bg" x="10" y="15" width="28" height="18" rx="8" />
+      <text class="node-troops-text" x="24" y="24.5">⚔ ${node.troops}</text>
     </g>`;
   }).join('');
 
   svg.innerHTML = `<defs>
-      <filter id="mapShadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#4d3d22" flood-opacity="0.25"/></filter>
-      <radialGradient id="centerGlow"><stop offset="0" stop-color="#fff8dc" stop-opacity="0.8"/><stop offset="1" stop-color="#fff8dc" stop-opacity="0"/></radialGradient>
+      <linearGradient id="parchmentMap" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e8d8ad"/><stop offset="0.48" stop-color="#d8c38f"/><stop offset="1" stop-color="#bca370"/></linearGradient>
+      <radialGradient id="centerGlow"><stop offset="0" stop-color="#fff1b8" stop-opacity="0.72"/><stop offset="1" stop-color="#fff1b8" stop-opacity="0"/></radialGradient>
+      <radialGradient id="mapVignette"><stop offset="0.55" stop-color="#1b1712" stop-opacity="0"/><stop offset="1" stop-color="#1b1712" stop-opacity="0.32"/></radialGradient>
+      <pattern id="mapDots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1" fill="#463923" opacity="0.2"/></pattern>
     </defs>
-    <circle cx="450" cy="330" r="282" fill="url(#centerGlow)" />
-    <circle class="map-decoration" cx="450" cy="330" r="250" />
-    <circle class="map-decoration" cx="450" cy="330" r="172" stroke-dasharray="2 12" />
-    <path class="map-decoration" d="M80 96 C185 35 270 70 345 58 S520 25 610 62 S770 48 834 122" />
-    <path class="map-decoration" d="M73 548 C170 590 240 575 330 603 S535 615 630 586 S770 588 832 550" />
-    <g opacity="0.62"><circle class="map-compass" cx="822" cy="76" r="31" /><path d="M822 48 L827 71 L850 76 L827 81 L822 104 L817 81 L794 76 L817 71 Z" fill="rgba(58,84,68,.16)" /><text class="map-compass-text" x="822" y="39" text-anchor="middle">北</text></g>
+    <rect width="900" height="660" fill="url(#parchmentMap)" />
+    <rect width="900" height="660" fill="url(#mapDots)" />
+    <circle cx="120" cy="118" r="210" fill="#688b5c" opacity="0.11" />
+    <circle cx="785" cy="116" r="205" fill="#b45d46" opacity="0.1" />
+    <circle cx="792" cy="555" r="215" fill="#66558f" opacity="0.1" />
+    <circle cx="110" cy="558" r="215" fill="#b48235" opacity="0.11" />
+    <circle cx="450" cy="330" r="310" fill="url(#centerGlow)" />
+    <path class="map-terrain" d="M35 188 Q105 140 178 164 T310 126 T420 106" />
+    <path class="map-terrain" d="M480 112 Q575 68 648 100 T820 88" />
+    <path class="map-terrain" d="M38 432 Q124 478 214 464 T366 558 T508 608" />
+    <path class="map-terrain" d="M520 595 Q620 552 700 574 T866 508" />
+    <path class="map-terrain faint" d="M78 264 Q131 224 190 236 T268 210" />
+    <path class="map-terrain faint" d="M640 194 Q702 144 760 166 T852 148" />
+    <path class="map-terrain faint" d="M92 498 Q142 535 200 518 T280 548" />
+    <path class="map-terrain faint" d="M640 556 Q696 524 752 544 T842 528" />
+    <g class="map-mountains">
+      <path d="M86 340 L104 304 L122 333 L139 296 L160 338 Z" /><path d="M93 337 L104 318 L122 333 L139 314 L153 337 Z" />
+      <path d="M746 282 L764 246 L783 276 L801 238 L824 281 Z" /><path d="M754 279 L764 261 L783 276 L801 257 L816 280 Z" />
+      <path d="M734 428 L754 391 L773 420 L792 386 L814 427 Z" /><path d="M743 425 L754 407 L773 420 L792 402 L806 425 Z" />
+    </g>
+    <circle class="map-decoration" cx="450" cy="330" r="252" />
+    <circle class="map-decoration" cx="450" cy="330" r="178" stroke-dasharray="2 12" />
+    <g class="map-compass-large" transform="translate(818 84)"><circle r="37" /><circle r="29" /><path d="M0 -36 L8 -9 L35 0 L8 9 L0 36 L-8 9 L-35 0 L-8 -9 Z" /><path d="M-19 -19 L-4 -5 L19 -19 L5 -4 L19 19 L4 5 L-19 19 L-5 4 Z" class="compass-sub" /><text x="0" y="-44">北</text></g>
     <g id="mapEdges">${edgesHtml}</g>
-    <g id="mapNodes">${nodesHtml}</g>`;
+    <g id="mapNodes">${nodesHtml}</g>
+    <rect width="900" height="660" fill="url(#mapVignette)" pointer-events="none" />`;
 
   if (selected && state.lastCenteredNode !== selected.id) {
     state.lastCenteredNode = selected.id;

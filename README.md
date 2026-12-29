@@ -2,7 +2,7 @@
 
 一个 2–4 人在线阵营策略网页游戏原型。玩家从奶龙、牛门、鼠门、梨门中选择阵营，在前三回合和平拓荒、发展专属机制并派遣使者结盟；战争解禁后争夺圣所，或撑到终局按领地、圣所和首都计分。
 
-![奶家世界桌面端对局界面](docs/screenshots/game-desktop.png)
+![奶家世界桌面端对局界面](docs/screenshots/game-desktop.jpg)
 
 ## 启动
 
@@ -25,13 +25,14 @@ npm start
 手机端使用固定一屏的对局布局：顶部保留回合与玩家信息，中部是支持上下左右自由拖动、惯性和自动定位据点的地图，下方是带拖拽把手的指挥面板。电脑端同样可以用鼠标拖动放大的棋盘。弹窗采用底部抽屉形式，按钮和资源区针对 360–390px 宽度重新排版。
 
 <p>
-  <img src="docs/screenshots/home-mobile.png" width="31%" alt="手机首页">
-  <img src="docs/screenshots/game-mobile.png" width="31%" alt="手机对局">
-  <img src="docs/screenshots/rules-mobile.png" width="31%" alt="手机规则弹窗">
+  <img src="docs/screenshots/home-mobile.jpg" width="31%" alt="手机首页">
+  <img src="docs/screenshots/game-mobile.jpg" width="31%" alt="手机对局">
+  <img src="docs/screenshots/rules-mobile.jpg" width="31%" alt="手机规则弹窗">
 </p>
 
 ## 当前已实现
 
+- 原创手绘卡牌冒险视觉：深青黑场景、羊皮纸卡框、铜金按钮、粗墨描边、弯曲道路、八角据点勋章、木牌地名、山脉与罗盘装饰；电脑和手机使用同一套美术语言。
 - 写实角色主视觉、四阵营头像、大厅角色卡、玩家头像与纹章式地图据点。
 - 2、3、4 人房间与 25 据点均衡地图，圣所数量随人数调整。
 - 12 回合流程（2 人为 10 回合），前 3 回合禁止互相进攻。

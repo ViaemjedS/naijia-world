@@ -28,7 +28,14 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
   '.ico': 'image/x-icon',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mp3': 'audio/mpeg',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
 };
 
 function makeRoomCode() {
@@ -426,11 +433,47 @@ function serveStatic(req, res, url) {
       return;
     }
     const ext = path.extname(filePath).toLowerCase();
-    res.writeHead(200, {
+    const size = stat.size;
+    const cacheable = ['.mp4', '.webm', '.jpg', '.jpeg', '.png', '.svg', '.woff2', '.ttf', '.ico'].includes(ext);
+    const headers = {
       'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Cache-Control': ext === '.html' ? 'no-cache' : 'no-cache',
-    });
-    fs.createReadStream(filePath).pipe(res);
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': cacheable ? 'public, max-age=86400' : 'no-cache',
+    };
+    const rangeHeader = req.headers.range;
+    if (rangeHeader) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(String(rangeHeader).trim());
+      let start = NaN;
+      let end = NaN;
+      if (match) {
+        if (match[1] === '' && match[2] !== '') {
+          const suffix = Number(match[2]);
+          if (Number.isInteger(suffix) && suffix > 0) {
+            start = Math.max(0, size - suffix);
+            end = size - 1;
+          }
+        } else if (match[1] !== '') {
+          start = Number(match[1]);
+          end = match[2] === '' ? size - 1 : Math.min(Number(match[2]), size - 1);
+        }
+      }
+      if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || start > end || start >= size) {
+        res.writeHead(416, { ...headers, 'Content-Range': `bytes */${size}` });
+        res.end();
+        return;
+      }
+      res.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
+      if (req.method === 'HEAD') { res.end(); return; }
+      const stream = fs.createReadStream(filePath, { start, end });
+      stream.on('error', () => { try { res.destroy(); } catch { /* ignore */ } });
+      stream.pipe(res);
+      return;
+    }
+    res.writeHead(200, { ...headers, 'Content-Length': size });
+    if (req.method === 'HEAD') { res.end(); return; }
+    const stream = fs.createReadStream(filePath);
+    stream.on('error', () => { try { res.destroy(); } catch { /* ignore */ } });
+    stream.pipe(res);
   });
 }
 

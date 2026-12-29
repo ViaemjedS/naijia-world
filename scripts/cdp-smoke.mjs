@@ -61,6 +61,12 @@ async function click(selector) {
   if (!found) throw new Error(`找不到可点击元素: ${selector}`);
   await sleep(160);
 }
+async function skipCg() {
+  await waitFor(`(() => { const overlay = document.querySelector('#cgOverlay'); return !overlay || overlay.classList.contains('hidden') || overlay.dataset.ready === '1'; })()`, 8000);
+  await evaluate(`(() => { const overlay = document.querySelector('#cgOverlay'); const button = document.querySelector('#cgSkipBtn'); if (overlay && !overlay.classList.contains('hidden') && button) button.click(); return true; })()`);
+  await waitFor(`!document.querySelector('#cgOverlay') || document.querySelector('#cgOverlay').classList.contains('hidden')`, 6000);
+  await sleep(260);
+}
 async function type(selector, value) {
   const found = await evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
   if (!found) throw new Error(`找不到输入框: ${selector}`);
@@ -76,6 +82,7 @@ await waitFor(`document.querySelector('#homeName')`);
 await evaluate(`localStorage.clear(); sessionStorage.clear()`);
 await send('Page.reload', { ignoreCache: true });
 await waitFor(`document.querySelector('#homeName')`);
+await skipCg();
 await sleep(800);
 errors.length = 0;
 
@@ -108,7 +115,9 @@ if (hasProposalToggle) await click('[data-action="toggle-proposals"]');
 const accepted = await evaluate(`(() => { const b = document.querySelector('[data-action="respond-proposal"][data-accept="1"]'); if (!b) return false; b.click(); return true; })()`);
 if (accepted) await sleep(350);
 
-// 在首都招募 2 兵。
+// 点击首都据点，展开部署抽屉并在首都招募 2 兵。
+await click('#mapSvg [data-node-id="21"]');
+await waitFor(`document.querySelector('#gameScreen').classList.contains('drawer-open')`);
 await click('[data-action="add-recruit"][data-node="21"]');
 await waitFor(`document.querySelector('.draft-summary-toggle')?.textContent.includes('已安排 1 项')`);
 
@@ -137,7 +146,7 @@ await waitFor(`document.querySelector('#envoyTarget')`);
 await screenshot('envoy-modal.png');
 await click('[data-action="close-modal"]');
 
-await click('[data-action="submit-orders"]');
+await click('.dock-submit');
 await waitFor(`document.querySelector('#roundPill')?.innerText.includes('第 2/')`);
 if (await evaluate(`Boolean(document.querySelector('.round-summary-card'))`)) {
   await click('.round-summary-actions [data-action="close-modal"]');

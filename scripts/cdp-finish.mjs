@@ -55,6 +55,12 @@ async function click(selector) {
   if (!ok) throw new Error(`找不到可点击元素: ${selector}`);
   await sleep(180);
 }
+async function skipCg() {
+  await waitFor(`(() => { const overlay = document.querySelector('#cgOverlay'); return !overlay || overlay.classList.contains('hidden') || overlay.dataset.ready === '1'; })()`, 8000);
+  await evaluate(`(() => { const overlay = document.querySelector('#cgOverlay'); const button = document.querySelector('#cgSkipBtn'); if (overlay && !overlay.classList.contains('hidden') && button) button.click(); return true; })()`);
+  await waitFor(`!document.querySelector('#cgOverlay') || document.querySelector('#cgOverlay').classList.contains('hidden')`, 6000);
+  await sleep(260);
+}
 async function type(selector, value) {
   await evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
 }
@@ -69,6 +75,7 @@ await waitFor(`document.querySelector('#homeName')`);
 await evaluate(`localStorage.clear(); sessionStorage.clear()`);
 await send('Page.reload', { ignoreCache: true });
 await waitFor(`document.querySelector('#homeName')`);
+await skipCg();
 await sleep(750);
 errors.length = 0;
 await type('#homeName', '观战领主');
@@ -86,7 +93,7 @@ while (guard < 18) {
   guard += 1;
   if (await evaluate(`Boolean(document.querySelector('.result-card'))`)) break;
   const before = await evaluate(`document.querySelector('#roundPill')?.innerText || ''`);
-  const canSkip = await evaluate(`(() => { const b = document.querySelector('[data-action="submit-orders"]'); if (!b || b.disabled) return false; b.click(); return true; })()`);
+  const canSkip = await evaluate(`(() => { const b = document.querySelector('.dock-submit'); if (!b || b.disabled) return false; b.click(); return true; })()`);
   if (!canSkip) {
     await sleep(500);
     continue;

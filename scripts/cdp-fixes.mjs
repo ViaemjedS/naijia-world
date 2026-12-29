@@ -56,6 +56,12 @@ async function click(selector) {
   if (!ok) throw new Error(`找不到可点击元素: ${selector}`);
   await sleep(180);
 }
+async function skipCg() {
+  await waitFor(`(() => { const overlay = document.querySelector('#cgOverlay'); return !overlay || overlay.classList.contains('hidden') || overlay.dataset.ready === '1'; })()`, 8000);
+  await evaluate(`(() => { const overlay = document.querySelector('#cgOverlay'); const button = document.querySelector('#cgSkipBtn'); if (overlay && !overlay.classList.contains('hidden') && button) button.click(); return true; })()`);
+  await waitFor(`!document.querySelector('#cgOverlay') || document.querySelector('#cgOverlay').classList.contains('hidden')`, 6000);
+  await sleep(260);
+}
 async function type(selector, value) {
   await evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
 }
@@ -90,6 +96,7 @@ await waitFor(`document.querySelector('#homeName')`);
 await evaluate(`localStorage.clear(); sessionStorage.clear()`);
 await send('Page.reload', { ignoreCache: true });
 await waitFor(`document.querySelector('#homeName')`);
+await skipCg();
 await sleep(500);
 errors.length = 0;
 await type('#homeName', '拖拽验收');
@@ -135,13 +142,17 @@ if (proposalBefore.toggle) {
   console.log('外交提议折叠:', JSON.stringify({ before: proposalBefore, expanded: true }));
 }
 
-await click('[data-action="toggle-panel"]');
-await waitFor(`document.querySelector('#gameScreen').classList.contains('panel-collapsed')`);
-const collapsedState = await evaluate(`(() => ({ panelHidden: getComputedStyle(document.querySelector('.command-panel')).display === 'none', mapWidth: Math.round(document.querySelector('#mapWrap').getBoundingClientRect().width), mapHeight: Math.round(document.querySelector('#mapWrap').getBoundingClientRect().height) }))()`);
-await click('[data-action="toggle-panel"]');
-await waitFor(`!document.querySelector('#gameScreen').classList.contains('panel-collapsed')`);
-console.log('专注地图模式:', JSON.stringify(collapsedState));
-if (!collapsedState.panelHidden || collapsedState.mapHeight <= beforePan.rect.h) throw new Error('收起指挥台后地图没有获得更大观察空间');
+const drawerAtStart = await evaluate(`(() => { const panel = document.querySelector('.command-panel').getBoundingClientRect(); const wrap = document.querySelector('#mapWrap').getBoundingClientRect(); return { open: document.querySelector('#gameScreen').classList.contains('drawer-open'), offscreen: panel.top >= innerHeight - 4 || panel.left >= innerWidth - 4, mapW: Math.round(wrap.width), mapH: Math.round(wrap.height) }; })()`);
+await click('#mapSvg [data-node-id="21"]');
+await waitFor(`document.querySelector('#gameScreen').classList.contains('drawer-open')`);
+await sleep(300);
+const drawerOpened = await evaluate(`(() => { const panel = document.querySelector('.command-panel').getBoundingClientRect(); const actionBtns = [...document.querySelectorAll('.panel-content .action-btn')].filter(b => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight; }); return { open: document.querySelector('#gameScreen').classList.contains('drawer-open'), withinViewport: panel.top >= -1 && panel.bottom <= innerHeight + 1 && panel.left >= 0, title: document.querySelector('#drawerTitle')?.textContent, actions: actionBtns.length }; })()`);
+console.log('点击据点按需展开部署:', JSON.stringify({ closedAtStart: drawerAtStart, opened: drawerOpened }));
+if (drawerAtStart.open || !drawerAtStart.offscreen) throw new Error('进入对局时指挥面板没有保持收起');
+if (!drawerOpened.open || !drawerOpened.withinViewport || drawerOpened.actions < 3) throw new Error('点击据点后部署抽屉没有正确展开');
+await click('[data-action="close-drawer"]');
+await waitFor(`!document.querySelector('#gameScreen').classList.contains('drawer-open')`);
+await sleep(280);
 
 const y = beforePan.rect.y + Math.round(beforePan.rect.h / 2);
 await touchDrag(330, y, 55, y, 12);
@@ -187,6 +198,8 @@ await screenshot('game-chat-mobile.png');
 await click('[data-action="switch-tab"][data-tab="tactics"]');
 await waitFor(`document.querySelectorAll('.tactics-list .tactic-card').length === 2`);
 await click('.tactics-list .tactic-card');
+await waitFor(`!document.querySelector('#gameScreen').classList.contains('drawer-open')`);
+await click('[data-action="switch-tab"][data-tab="orders"]');
 await waitFor(`document.querySelector('.draft-summary-toggle')?.textContent.includes('已安排 1 项')`);
 const collapsedDraftItems = await evaluate(`document.querySelectorAll('.draft-item').length`);
 await click('[data-action="toggle-draft"]');
@@ -201,7 +214,7 @@ if (!tacticState.played || !tacticState.allLocked) throw new Error('战术牌打
 await screenshot('game-tactics-mobile.png');
 await click('[data-action="switch-tab"][data-tab="orders"]');
 
-await click('[data-action="submit-orders"]');
+await click('.dock-submit');
 await waitFor(`document.querySelector('.round-summary-card')`, 10000);
 await sleep(350);
 const summaryState = await evaluate(`(() => ({
@@ -224,20 +237,17 @@ console.log('进入下一回合:', JSON.stringify(nextRound));
 await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false, screenWidth: 1440, screenHeight: 960 });
 await send('Emulation.setTouchEmulationEnabled', { enabled: false, maxTouchPoints: 1 });
 await sleep(450);
-const desktopBefore = await evaluate(`(() => {
+const desktopState = await evaluate(`(() => {
   const wrap = document.querySelector('#mapWrap');
-  wrap.scrollLeft = 0; wrap.scrollTop = 0;
   const r = wrap.getBoundingClientRect();
-  return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), scrollWidth: wrap.scrollWidth, scrollHeight: wrap.scrollHeight, clientWidth: wrap.clientWidth, clientHeight: wrap.clientHeight };
+  const svg = document.querySelector('#mapSvg').getBoundingClientRect();
+  const nodes = [...document.querySelectorAll('#mapSvg [data-node-id]')];
+  const visibleNodes = nodes.filter(n => { const b = n.getBoundingClientRect(); return b.width > 0 && b.top >= r.top - 1 && b.bottom <= r.bottom + 1 && b.left >= r.left - 1 && b.right <= r.right + 1; }).length;
+  return { map: [Math.round(r.width), Math.round(r.height)], svg: [Math.round(svg.width), Math.round(svg.height)], scrollDelta: [wrap.scrollWidth - wrap.clientWidth, wrap.scrollHeight - wrap.clientHeight], overflowX: document.documentElement.scrollWidth - innerWidth, totalNodes: nodes.length, visibleNodes };
 })()`);
-const desktopX = desktopBefore.x + Math.round(desktopBefore.w * 0.72);
-const desktopY = desktopBefore.y + Math.round(desktopBefore.h * 0.68);
-await mouseDrag(desktopX, desktopY, desktopX - 210, desktopY - 100, 12);
-await sleep(650);
-const desktopAfter = await evaluate(`(() => { const wrap = document.querySelector('#mapWrap'); return { left: Math.round(wrap.scrollLeft), top: Math.round(wrap.scrollTop) }; })()`);
-console.log('电脑端鼠标拖拽:', JSON.stringify({ before: desktopBefore, after: desktopAfter }));
-if (desktopBefore.scrollWidth <= desktopBefore.clientWidth || desktopBefore.scrollHeight <= desktopBefore.clientHeight) throw new Error('电脑端地图没有形成二维可移动范围');
-if (desktopAfter.left < 80 || desktopAfter.top < 35) throw new Error('电脑端鼠标拖拽没有同时移动横纵方向');
+console.log('电脑端地图布局:', JSON.stringify(desktopState));
+if (desktopState.overflowX !== 0 || desktopState.scrollDelta[0] > 4 || desktopState.scrollDelta[1] > 4) throw new Error('电脑端地图没有完整适配一屏');
+if (desktopState.map[0] < 900 || desktopState.map[1] < 600 || desktopState.visibleNodes !== desktopState.totalNodes) throw new Error('电脑端地图观察区不足或据点未完整显示');
 await screenshot('game-desktop-zodiac.png');
 console.log('浏览器错误:', JSON.stringify(errors));
 if (errors.length) process.exitCode = 1;

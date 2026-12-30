@@ -155,6 +155,13 @@ adminRouter.get('/users', async (req, res) => {
   res.json(result);
 });
 
+adminRouter.post('/users', async (req, res) => {
+  const result = await admin.quickCreateUser(req.body || {});
+  // 日志只记录账号，不记录口令明文
+  console.log(`[admin] ${req.admin!.username} 快速创建账号 ${result.user.username}${result.generated.username ? '（自动账号）' : ''}`);
+  res.status(201).json({ ok: true, ...result, message: '账号已创建' });
+});
+
 adminRouter.post('/users/:id/disable', async (req, res) => {
   const disabled = req.body?.disabled;
   if (typeof disabled !== 'boolean') throw badRequest('参数不正确。');

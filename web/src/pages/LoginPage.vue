@@ -14,6 +14,7 @@ const password = ref('');
 const error = ref('');
 const ok = ref(false);
 const submitting = ref(false);
+const guestBusy = ref(false);
 
 const next = computed(() => safeNext(route.query.next));
 const switchTarget = computed(() => ({
@@ -25,6 +26,21 @@ onMounted(async () => {
   await auth.fetchMe(true);
   if (auth.user) await router.replace(next.value);
 });
+
+async function enterAsGuest(): Promise<void> {
+  if (guestBusy.value || submitting.value) return;
+  error.value = '';
+  ok.value = false;
+  guestBusy.value = true;
+  try {
+    await auth.guest();
+    ok.value = true;
+    await router.replace(next.value);
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : '访客进入失败，请稍后重试。';
+    guestBusy.value = false;
+  }
+}
 
 async function submit(): Promise<void> {
   if (submitting.value) return;
@@ -73,6 +89,12 @@ async function submit(): Promise<void> {
       </form>
 
       <p class="auth-switch">还没有账号？<RouterLink :to="switchTarget">用邀请口令注册</RouterLink></p>
+
+      <div class="auth-guest-row">
+        <span class="auth-divider"><i>或</i></span>
+        <button type="button" class="auth-guest" data-action="guest-enter" :disabled="guestBusy" @click="enterAsGuest">{{ guestBusy ? '正在进入…' : '以访客身份进入' }}</button>
+        <p class="auth-guest-hint">无需注册，先逛逛看看；访客不能上传自己的头像，数据仅临时保留。</p>
+      </div>
     </section>
 
     <p class="auth-foot">仅限受邀领主小范围使用 · 非公开站点</p>

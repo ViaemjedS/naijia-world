@@ -339,6 +339,7 @@
 .adm-badge-revoked { background: #fdeeec; color: #c4453c; }
 .adm-badge-used { background: #f2f1ef; color: #7a7a75; }
 .adm-badge-expired { background: #fbf4e6; color: #a5772a; }
+.adm-badge-guest { background: #eef2fa; color: #4a5fa5; }
 
 /* ---------- 用户管理 ---------- */
 .adm-toolbar { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; }
@@ -392,6 +393,8 @@
 .adm-seg-wrap { margin-bottom: 12px; background: #f4f3f0; border-radius: 14px; }
 
 .adm-count { margin: 0 0 10px; font-size: 12px; color: #9a9a95; }
+.adm-list-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.adm-list-head .adm-count { margin: 0; }
 
 .adm-list { display: flex; flex-direction: column; gap: 10px; }
 .adm-user {
@@ -564,6 +567,7 @@
   background: #faf7f4;
 }
 .adm-result-code code { flex: 1; min-width: 0; font-family: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace; font-size: 14px; font-weight: 700; word-break: break-all; }
+.adm-result-label { flex: none; font-size: 12px; color: #9a9a95; }
 
 /* ---------- 响应式 ---------- */
 @media (max-width: 520px) {

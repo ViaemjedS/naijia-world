@@ -6,6 +6,7 @@ export interface AuthUser {
   id: string;
   username: string;
   nickname: string;
+  isGuest: boolean;
 }
 
 export const useAuthStore = defineStore('auth', () => {
@@ -52,6 +53,17 @@ export const useAuthStore = defineStore('auth', () => {
     return data.user;
   }
 
+  /** 以访客身份进入：无需注册，服务端创建临时账号并签发会话。 */
+  async function guest(): Promise<AuthUser> {
+    const data = await api<{ user: AuthUser }>('/api/auth/guest', {
+      method: 'POST',
+      body: {},
+    });
+    user.value = data.user;
+    ready.value = true;
+    return data.user;
+  }
+
   async function logout(): Promise<void> {
     try {
       await api('/api/auth/logout', { method: 'POST', body: {} });
@@ -61,5 +73,5 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = null;
   }
 
-  return { user, ready, isLoggedIn, fetchMe, login, register, logout };
+  return { user, ready, isLoggedIn, fetchMe, login, register, guest, logout };
 });

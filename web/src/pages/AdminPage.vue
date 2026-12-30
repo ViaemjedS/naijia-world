@@ -18,6 +18,7 @@ interface UserRow {
   id: string;
   username: string;
   nickname: string;
+  isGuest: boolean;
   friendCode: string;
   signature: string;
   createdAt: string;
@@ -39,6 +40,15 @@ interface InviteRow {
   status: 'unused' | 'used' | 'revoked' | 'expired';
 }
 interface CreatedInvite { code: string; id: string; note: string; expiresAt: string | null }
+interface QuickCreatedAccount {
+  id: string;
+  username: string;
+  nickname: string;
+  friendCode: string;
+  createdAt: string;
+  password: string;
+  generated: { username: boolean; password: boolean };
+}
 type InviteStatusFilter = 'all' | InviteRow['status'];
 interface ConfirmState { title: string; message: string; confirmText: string; danger?: boolean; run: () => Promise<void> }
 
@@ -475,6 +485,78 @@ async function submitResetPw(): Promise<void> {
   }
 }
 
+// ---------- 快速创建账户 ----------
+const qcOpen = ref(false);
+const qcNickname = ref('');
+const qcUsername = ref('');
+const qcPassword = ref('');
+const qcError = ref('');
+const qcBusy = ref(false);
+const qcDone = ref<QuickCreatedAccount | null>(null);
+
+function openQuickCreate(): void {
+  qcNickname.value = '';
+  qcUsername.value = '';
+  qcPassword.value = randomPassword();
+  qcError.value = '';
+  qcDone.value = null;
+  qcOpen.value = true;
+}
+
+function closeQuickCreate(): void {
+  if (qcBusy.value) return;
+  qcOpen.value = false;
+  qcNickname.value = '';
+  qcUsername.value = '';
+  qcPassword.value = '';
+  qcError.value = '';
+  qcDone.value = null;
+}
+
+function refillQuickPassword(): void {
+  qcPassword.value = randomPassword();
+  qcError.value = '';
+}
+
+async function submitQuickCreate(): Promise<void> {
+  if (qcBusy.value) return;
+  qcError.value = '';
+  const username = qcUsername.value.trim();
+  const nickname = qcNickname.value.trim();
+  const password = qcPassword.value;
+  if (username && !/^[\u4e00-\u9fa5A-Za-z0-9_-]{2,16}$/u.test(username)) {
+    qcError.value = '账号需为 2–16 位中文、字母、数字、下划线或连字符。';
+    return;
+  }
+  if (password && (password.length < 8 || password.length > 72)) {
+    qcError.value = '登录口令需为 8–72 位字符（或留空自动生成）。';
+    return;
+  }
+  qcBusy.value = true;
+  try {
+    const data = await adminApi<{ user: Omit<QuickCreatedAccount, 'generated'>; generated: QuickCreatedAccount['generated'] }>('/api/admin/users', {
+      method: 'POST',
+      body: {
+        username: username || undefined,
+        nickname: nickname || undefined,
+        password: password || undefined,
+      },
+    });
+    qcDone.value = { ...data.user, generated: data.generated };
+    await Promise.all([loadUsers(), loadStats()]);
+  } catch (error) {
+    qcError.value = error instanceof Error ? error.message : '创建失败';
+  } finally {
+    qcBusy.value = false;
+  }
+}
+
+function copyAccountInfo(): void {
+  const info = qcDone.value;
+  if (!info) return;
+  void copyText(`账号：${info.username}\n登录口令：${info.password}\n昵称：${info.nickname}`, '账号信息已复制');
+}
+
 // ---------- 修改管理员密码 ----------
 const cpOpen = ref(false);
 const cpCur = ref('');
@@ -662,6 +744,7 @@ async function refreshAll(): Promise<void> {
 function onKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Escape') return;
   if (confirmState.value) closeConfirm();
+  else if (qcOpen.value) closeQuickCreate();
   else if (pwTarget.value) closeResetPw();
   else if (cpOpen.value) closeChangePw();
 }
@@ -794,7 +877,10 @@ onMounted(async () => {
               <button type="button" :class="{ on: userStatus === 'disabled' }" @click="setUserStatus('disabled')">已停用</button>
             </div>
           </div>
-          <p class="adm-count">共 {{ userTotal }} 个账号{{ usersLoading ? ' · 加载中…' : '' }}</p>
+          <div class="adm-list-head">
+            <p class="adm-count">共 {{ userTotal }} 个账号{{ usersLoading ? ' · 加载中…' : '' }}</p>
+            <button type="button" class="adm-btn adm-btn-primary adm-btn-sm" data-action="open-quick-create" @click="openQuickCreate">＋ 快速创建账户</button>
+          </div>
 
           <div v-if="!users.length && !usersLoading" class="adm-empty">没有符合条件的账号</div>
           <div v-else class="adm-list">
@@ -805,6 +891,7 @@ onMounted(async () => {
                   <div class="adm-user-line">
                     <b>{{ u.nickname || u.username }}</b>
                     <span v-if="u.nickname && u.nickname !== u.username" class="adm-user-account">账号 {{ u.username }}</span>
+                    <span v-if="u.isGuest" class="adm-badge adm-badge-guest">访客</span>
                     <span v-if="u.disabledAt" class="adm-badge adm-badge-off">已停用</span>
                     <span v-else class="adm-badge adm-badge-on">正常</span>
                   </div>
@@ -955,6 +1042,56 @@ onMounted(async () => {
           </div>
           <div class="adm-modal-foot">
             <button type="button" class="adm-btn adm-btn-primary" @click="closeResetPw">完成</button>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- 快速创建账户 -->
+    <div v-if="qcOpen" class="adm-modal-mask" @click.self="closeQuickCreate">
+      <div class="adm-modal" role="dialog" aria-modal="true" aria-label="快速创建账户">
+        <template v-if="!qcDone">
+          <h3>快速创建账户</h3>
+          <p>无需生成邀请口令，直接创建一个可登录的账号。账号和登录口令留空会自动生成，创建后把信息发给对方即可。</p>
+          <div class="adm-field">
+            <label for="qcNickname">昵称（可选）</label>
+            <input id="qcNickname" v-model="qcNickname" class="adm-input" type="text" maxlength="16" autocomplete="off" placeholder="留空则用账号作为昵称">
+          </div>
+          <div class="adm-field">
+            <label for="qcUsername">账号（可选）</label>
+            <input id="qcUsername" v-model="qcUsername" class="adm-input" type="text" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="留空自动生成，如 nj8k3f2a">
+          </div>
+          <div class="adm-field">
+            <label for="qcPassword">登录口令</label>
+            <div class="adm-pw-row">
+              <input id="qcPassword" v-model="qcPassword" class="adm-input" type="text" maxlength="72" autocomplete="off" spellcheck="false" placeholder="留空自动生成，8–72 位">
+              <button type="button" class="adm-btn adm-btn-soft adm-btn-sm" @click="refillQuickPassword">随机生成</button>
+            </div>
+            <p class="adm-hint">账号仅用于登录；昵称是展示给其他领主的名字。</p>
+          </div>
+          <p v-if="qcError" class="adm-error">{{ qcError }}</p>
+          <div class="adm-modal-foot">
+            <button type="button" class="adm-btn adm-btn-soft" :disabled="qcBusy" @click="closeQuickCreate">取消</button>
+            <button type="button" class="adm-btn adm-btn-primary" :disabled="qcBusy" @click="submitQuickCreate">{{ qcBusy ? '创建中…' : '创建账户' }}</button>
+          </div>
+        </template>
+        <template v-else>
+          <h3>账户已创建</h3>
+          <p>请把下面的账号和登录口令发给「{{ qcDone.nickname }}」，关闭后无法再次查看口令：</p>
+          <div class="adm-result-code">
+            <span class="adm-result-label">账号</span>
+            <code>{{ qcDone.username }}</code>
+            <button type="button" class="adm-btn adm-btn-soft adm-btn-sm" @click="copyText(qcDone.username, '账号已复制')">复制</button>
+          </div>
+          <div class="adm-result-code">
+            <span class="adm-result-label">口令</span>
+            <code>{{ qcDone.password }}</code>
+            <button type="button" class="adm-btn adm-btn-soft adm-btn-sm" @click="copyText(qcDone.password, '口令已复制')">复制</button>
+          </div>
+          <p class="adm-hint">好友 ID 码：{{ qcDone.friendCode }}<template v-if="qcDone.generated.username"> · 账号为自动生成</template><template v-if="qcDone.generated.password"> · 口令为自动生成</template></p>
+          <div class="adm-modal-foot">
+            <button type="button" class="adm-btn adm-btn-soft" @click="copyAccountInfo">复制全部</button>
+            <button type="button" class="adm-btn adm-btn-primary" @click="closeQuickCreate">完成</button>
           </div>
         </template>
       </div>

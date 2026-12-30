@@ -13,6 +13,7 @@ export interface AuthUser {
   id: string;
   username: string;
   nickname: string;
+  isGuest: boolean;
 }
 
 declare global {
@@ -153,9 +154,9 @@ export function isSecureRequest(req: Request): boolean {
 }
 
 export async function getUserById(userId: string): Promise<AuthUser | null> {
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, username: true, nickname: true } });
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, username: true, nickname: true, isGuest: true } });
   if (!user) return null;
-  return { id: user.id, username: user.username, nickname: displayNameOf(user) };
+  return { id: user.id, username: user.username, nickname: displayNameOf(user), isGuest: user.isGuest };
 }
 
 /** 按 Cookie 解析当前登录用户（不抛错，供公开接口按需使用）。停用账号或旧版本会话一律视为未登录。 */
@@ -165,10 +166,10 @@ export async function resolveSessionUser(req: Request): Promise<AuthUser | null>
   if (!parsed) return null;
   const user = await prisma.user.findUnique({
     where: { id: parsed.userId },
-    select: { id: true, username: true, nickname: true, disabledAt: true, sessionVersion: true },
+    select: { id: true, username: true, nickname: true, isGuest: true, disabledAt: true, sessionVersion: true },
   });
   if (!user || user.disabledAt || user.sessionVersion !== parsed.sessionVersion) return null;
-  return { id: user.id, username: user.username, nickname: displayNameOf(user) };
+  return { id: user.id, username: user.username, nickname: displayNameOf(user), isGuest: user.isGuest };
 }
 
 export interface RegisterInput {
@@ -200,7 +201,8 @@ export async function registerUser(input: RegisterInput): Promise<{ user: AuthUs
   const existing = await prisma.user.findUnique({ where: { username }, select: { id: true } });
   if (existing) throw conflict('这个账号已经被登记过了，换一个吧。');
 
-  const total = await prisma.user.count();
+  // 访客账号是临时身份，不占用正式名册名额
+  const total = await prisma.user.count({ where: { isGuest: false } });
   if (total >= config.maxUsers) throw forbidden('名册已满，无法继续登记。');
 
   const { salt, hash } = hashPassword(String(input.password));
@@ -210,7 +212,7 @@ export async function registerUser(input: RegisterInput): Promise<{ user: AuthUs
     const created = await prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
         data: { username, nickname, salt, hash, friendCode },
-        select: { id: true, username: true, nickname: true },
+        select: { id: true, username: true, nickname: true, isGuest: true },
       });
       const consumed = await tx.inviteToken.updateMany({
         where: {
@@ -224,7 +226,7 @@ export async function registerUser(input: RegisterInput): Promise<{ user: AuthUs
       if (consumed.count !== 1) throw conflict('这枚邀请口令刚刚被用掉了，请向主人再要一枚。');
       return user;
     });
-    return { user: { id: created.id, username: created.username, nickname: displayNameOf(created) }, token: signToken(created.id, 0) };
+    return { user: { id: created.id, username: created.username, nickname: displayNameOf(created), isGuest: false }, token: signToken(created.id, 0) };
   } catch (error) {
     if (error instanceof HttpError) throw error;
     const code = (error as { code?: string }).code;
@@ -245,8 +247,11 @@ export async function loginUser(input: { username?: unknown; password?: unknown 
   if (user.disabledAt) {
     throw forbidden('该账号已被停用，请联系管理员。');
   }
+  if (user.isGuest) {
+    throw forbidden('访客账号不能使用密码登录，请重新点击「以访客身份进入」。');
+  }
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
-  return { user: { id: user.id, username: user.username, nickname: displayNameOf(user) }, token: signToken(user.id, user.sessionVersion) };
+  return { user: { id: user.id, username: user.username, nickname: displayNameOf(user), isGuest: false }, token: signToken(user.id, user.sessionVersion) };
 }
 
 /** 未登录时抛 401 的中间件（异步解析会话）。 */

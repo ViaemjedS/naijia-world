@@ -16,6 +16,7 @@ model User {
   friendCode     String    @unique @db.VarChar(16)
   signature      String    @default("") @db.VarChar(200)
   avatar         String    @default("") @db.VarChar(255)
+  isGuest        Boolean   @default(false)
   createdAt      DateTime  @default(now())
   lastLoginAt    DateTime?
   disabledAt     DateTime?

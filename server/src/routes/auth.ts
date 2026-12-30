@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   buildSessionCookie, clearSessionCookie, isSecureRequest, loginUser, registerUser, resolveSessionUser,
 } from '../services/authService.js';
+import { deleteGuestAccount, guestLogin } from '../services/guestService.js';
 import { tooManyAttempts } from '../lib/rateLimit.js';
 import { tooMany } from '../lib/errors.js';
 
@@ -31,7 +32,30 @@ authRouter.post('/login', async (req, res) => {
     .json({ user: result.user });
 });
 
-authRouter.post('/logout', (req, res) => {
+/** 访客进入：无需注册，创建一个临时账号并直接登录；不能上传头像。 */
+authRouter.post('/guest', async (req, res) => {
+  if (tooManyAttempts(req, 'guest', 20, 10 * 60 * 1000)) throw tooMany('尝试次数过多，请稍后再试。');
+  const existing = await resolveSessionUser(req);
+  if (existing) {
+    res.json({ user: existing });
+    return;
+  }
+  const result = await guestLogin();
+  res
+    .status(201)
+    .setHeader('Set-Cookie', buildSessionCookie(result.token, { secure: isSecureRequest(req) }))
+    .json({ user: result.user });
+});
+
+authRouter.post('/logout', async (req, res) => {
+  const user = await resolveSessionUser(req);
+  if (user?.isGuest) {
+    try {
+      await deleteGuestAccount(user.id);
+    } catch (error) {
+      console.warn('[auth] 清理访客账号失败：', error);
+    }
+  }
   res
     .status(200)
     .setHeader('Set-Cookie', clearSessionCookie({ secure: isSecureRequest(req) }))

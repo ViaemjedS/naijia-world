@@ -5,8 +5,18 @@ import type { NextFunction, Request, Response } from 'express';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../prisma.js';
 import { config } from '../config.js';
-import { HttpError, badRequest, forbidden, notFound } from '../lib/errors.js';
-import { hashPassword, verifyPassword, validatePassword } from './authService.js';
+import { HttpError, badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
+import {
+  cleanNickname,
+  cleanUsername,
+  displayNameOf,
+  generateFriendCode,
+  hashPassword,
+  validateNickname,
+  validatePassword,
+  validateUsername,
+  verifyPassword,
+} from './authService.js';
 import { disconnectSocialUser } from './socialService.js';
 import { listInvites } from './inviteService.js';
 
@@ -167,6 +177,7 @@ export interface AdminUserRow {
   id: string;
   username: string;
   nickname: string;
+  isGuest: boolean;
   friendCode: string;
   signature: string;
   createdAt: string;
@@ -184,9 +195,9 @@ export async function adminStats(): Promise<{
   invites: { total: number; unused: number };
 }> {
   const [total, active, disabled, groups, direct, groupMessages, invites] = await Promise.all([
-    prisma.user.count(),
-    prisma.user.count({ where: { disabledAt: null } }),
-    prisma.user.count({ where: { disabledAt: { not: null } } }),
+    prisma.user.count({ where: { isGuest: false } }),
+    prisma.user.count({ where: { isGuest: false, disabledAt: null } }),
+    prisma.user.count({ where: { isGuest: false, disabledAt: { not: null } } }),
     prisma.group.count(),
     prisma.directMessage.count(),
     prisma.groupMessage.count(),
@@ -234,6 +245,7 @@ export async function listAdminUsers(query: { q?: unknown; status?: unknown; pag
         id: true,
         username: true,
         nickname: true,
+        isGuest: true,
         friendCode: true,
         signature: true,
         createdAt: true,
@@ -260,6 +272,7 @@ export async function listAdminUsers(query: { q?: unknown; status?: unknown; pag
       id: row.id,
       username: row.username,
       nickname: row.nickname || row.username,
+      isGuest: row.isGuest,
       friendCode: row.friendCode,
       signature: row.signature,
       createdAt: row.createdAt.toISOString(),
@@ -270,6 +283,120 @@ export async function listAdminUsers(query: { q?: unknown; status?: unknown; pag
       messages: row._count.directSent + row._count.groupMessages,
     })),
   };
+}
+
+const QUICK_USERNAME_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+const QUICK_PASSWORD_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+
+/** 用安全随机数从字母表中取字符（避免取模偏差）。 */
+function randomChars(alphabet: string, count: number): string {
+  const out: string[] = [];
+  while (out.length < count) {
+    for (const byte of crypto.randomBytes(count * 2)) {
+      const limit = 256 - (256 % alphabet.length);
+      if (byte < limit) {
+        out.push(alphabet[byte % alphabet.length]);
+        if (out.length === count) break;
+      }
+    }
+  }
+  return out.join('');
+}
+
+/** 生成不重复的默认账号，形如 nj8k3f2a（8 位，满足 2–16 位账号规则）。 */
+async function generateQuickUsername(): Promise<string> {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const username = `nj${randomChars(QUICK_USERNAME_ALPHABET, 6)}`;
+    const existing = await prisma.user.findUnique({ where: { username }, select: { id: true } });
+    if (!existing) return username;
+  }
+  throw new HttpError(500, '生成账号失败，请稍后重试。');
+}
+
+/** 生成 12 位随机登录口令（大小写字母 + 数字，去掉易混淆字符）。 */
+export function generateQuickPassword(): string {
+  return randomChars(QUICK_PASSWORD_ALPHABET, 12);
+}
+
+export interface QuickCreateUserInput {
+  username?: unknown;
+  nickname?: unknown;
+  password?: unknown;
+}
+
+export interface QuickCreatedUser {
+  id: string;
+  username: string;
+  nickname: string;
+  friendCode: string;
+  createdAt: string;
+  password: string;
+}
+
+/**
+ * 管理员快速创建账户：跳过邀请口令，直接生成可登录的账号。
+ * 未填写的账号 / 口令自动生成；口令只返回一次明文，数据库仅保存 scrypt 哈希。
+ */
+export async function quickCreateUser(input: QuickCreateUserInput = {}): Promise<{
+  user: QuickCreatedUser;
+  generated: { username: boolean; password: boolean };
+}> {
+  const rawUsername = cleanUsername(input.username);
+  let username = rawUsername;
+  let usernameGenerated = false;
+  if (username) {
+    const nameError = validateUsername(username);
+    if (nameError) throw badRequest(nameError);
+  } else {
+    username = await generateQuickUsername();
+    usernameGenerated = true;
+  }
+
+  const rawNickname = cleanNickname(input.nickname);
+  const nickname = rawNickname || username;
+  const nickError = validateNickname(nickname);
+  if (nickError) throw badRequest(nickError);
+
+  let password: string;
+  let passwordGenerated = false;
+  const hasPassword = typeof input.password === 'string' ? input.password.length > 0 : input.password !== undefined && input.password !== null;
+  if (!hasPassword) {
+    password = generateQuickPassword();
+    passwordGenerated = true;
+  } else {
+    const passError = validatePassword(input.password);
+    if (passError) throw badRequest(passError);
+    password = String(input.password);
+  }
+
+  const existing = await prisma.user.findUnique({ where: { username }, select: { id: true } });
+  if (existing) throw conflict('这个账号已经被占用了，换一个吧。');
+
+  const total = await prisma.user.count({ where: { isGuest: false } });
+  if (total >= config.maxUsers) throw forbidden(`名册已满（最多 ${config.maxUsers} 个账号），请先删除不用的账号。`);
+
+  const { salt, hash } = hashPassword(password);
+  const friendCode = await generateFriendCode();
+  try {
+    const created = await prisma.user.create({
+      data: { username, nickname, salt, hash, friendCode },
+      select: { id: true, username: true, nickname: true, friendCode: true, createdAt: true },
+    });
+    return {
+      user: {
+        id: created.id,
+        username: created.username,
+        nickname: displayNameOf(created),
+        friendCode: created.friendCode,
+        createdAt: created.createdAt.toISOString(),
+        password,
+      },
+      generated: { username: usernameGenerated, password: passwordGenerated },
+    };
+  } catch (error) {
+    if ((error as { code?: string }).code === 'P2002') throw conflict('这个账号已经被占用了，换一个吧。');
+    throw error;
+  }
 }
 
 export async function setUserDisabled(userId: string, disabled: boolean): Promise<{ id: string; disabledAt: string | null }> {

@@ -25,6 +25,7 @@ const account = computed(() => me.value?.username || auth.user?.username || '');
 const signature = computed(() => me.value?.signature || '');
 const friendCode = computed(() => me.value?.code || '');
 const avatar = computed(() => me.value?.avatar || '');
+const isGuest = computed(() => Boolean(auth.user?.isGuest));
 const friendCount = computed(() => chatStore.friends.length);
 const groupCount = computed(() => chatStore.groups.length);
 
@@ -42,6 +43,10 @@ const nickBusy = ref(false);
 const nickError = ref('');
 
 function pickAvatar(): void {
+  if (isGuest.value) {
+    notify('访客不能上传自己的头像');
+    return;
+  }
   if (uploading.value) return;
   fileInput.value?.click();
 }
@@ -50,7 +55,7 @@ async function onAvatarChange(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   input.value = '';
-  if (!file) return;
+  if (!file || isGuest.value) return;
   uploading.value = true;
   try {
     const dataUrl = await fileToAvatarDataUrl(file, 256);
@@ -147,13 +152,14 @@ async function logout(): Promise<void> {
 
       <section class="me-card">
         <div class="me-main">
-          <button type="button" class="me-avatar-btn" :disabled="uploading" aria-label="更换头像" @click="pickAvatar">
+          <button type="button" class="me-avatar-btn" :disabled="uploading || isGuest" :aria-label="isGuest ? '访客不能上传头像' : '更换头像'" @click="pickAvatar">
             <AppAvatar :name="username" :avatar="avatar" :size="72" />
-            <span class="me-avatar-edit"><AppIcon name="camera" :size="14" /></span>
+            <span v-if="!isGuest" class="me-avatar-edit"><AppIcon name="camera" :size="14" /></span>
           </button>
           <div class="me-info">
-            <h2>{{ username }}</h2>
-            <p v-if="account" class="me-account">账号：{{ account }}</p>
+            <h2>{{ username }}<span v-if="isGuest" class="me-guest-badge">访客</span></h2>
+            <p v-if="account && !isGuest" class="me-account">账号：{{ account }}</p>
+            <p v-if="isGuest" class="me-guest-tip">访客身份 · 不能上传自己的头像，数据仅临时保留</p>
             <p class="me-sign">{{ signature || '还没有个性签名，点下方「编辑签名」写一句吧。' }}</p>
           </div>
         </div>
@@ -182,11 +188,15 @@ async function logout(): Promise<void> {
           <span class="me-menu-text">编辑个性签名</span>
           <AppIcon name="right" :size="16" class="me-menu-arrow" />
         </button>
-        <button type="button" class="me-menu-item" :disabled="uploading" @click="pickAvatar">
+        <button v-if="!isGuest" type="button" class="me-menu-item" :disabled="uploading" @click="pickAvatar">
           <span class="me-menu-ic"><AppIcon name="camera" :size="19" /></span>
           <span class="me-menu-text">{{ uploading ? '头像上传中…' : '更换头像' }}</span>
           <AppIcon name="right" :size="16" class="me-menu-arrow" />
         </button>
+        <div v-else class="me-menu-item me-menu-item-static">
+          <span class="me-menu-ic"><AppIcon name="camera" :size="19" /></span>
+          <span class="me-menu-text">访客不能上传头像</span>
+        </div>
         <RouterLink to="/chat" class="me-menu-item">
           <span class="me-menu-ic"><AppIcon name="chat" :size="19" /></span>
           <span class="me-menu-text">好友与群聊</span>
@@ -203,7 +213,7 @@ async function logout(): Promise<void> {
         <AppIcon name="logout" :size="18" /> 退出登录
       </button>
 
-      <input ref="fileInput" type="file" accept="image/jpeg,image/png,image/webp" class="me-file" @change="onAvatarChange">
+      <input v-if="!isGuest" ref="fileInput" type="file" accept="image/jpeg,image/png,image/webp" class="me-file" @change="onAvatarChange">
       <footer class="app-foot">奶家世界 · 本地版 0.3</footer>
     </div>
     <TabBar />

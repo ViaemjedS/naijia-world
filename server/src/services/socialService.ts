@@ -503,6 +503,10 @@ export async function setProfile(userId: string, patch: { signature?: unknown; a
   if (patch.signature !== undefined) data.signature = cleanMultiline(patch.signature, 80);
   if (patch.avatar !== undefined) {
     const avatar = String(patch.avatar ?? '').trim();
+    if (avatar) {
+      const owner = await prisma.user.findUnique({ where: { id: userId }, select: { isGuest: true } });
+      if (owner?.isGuest) throw forbidden('访客不能上传或更换头像。');
+    }
     if (avatar && !AVATAR_URL_RE.test(avatar)) throw badRequest('头像地址不合法。');
     data.avatar = avatar;
   }

@@ -822,6 +822,28 @@ body.app-body button {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.me-guest-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  margin-left: 7px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: #eef2fa;
+  color: #4a5fa5;
+  font-size: 11px;
+  font-weight: 600;
+  vertical-align: middle;
+}
+.me-guest-tip {
+  margin: 2px 0 4px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #8d8d88;
+}
+.me-menu-item-static { cursor: default; color: #9a9a95; }
+.me-menu-item-static:hover,
+.me-menu-item-static:active { background: transparent; }
 .me-sign {
   margin: 0;
   color: #8c8c87;

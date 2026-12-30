@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { config } from '../config.js';
 import { prisma } from '../prisma.js';
-import { badRequest } from '../lib/errors.js';
+import { badRequest, forbidden } from '../lib/errors.js';
 import { requireAuth } from '../services/authService.js';
 import * as social from '../services/socialService.js';
 
@@ -102,6 +102,10 @@ socialRouter.get('/avatars/:name', (req, res) => {
 socialRouter.post('/profile', async (req: Request, res: Response) => {
   const userId = req.user!.id;
   const body = req.body || {};
+  // 访客不允许上传、更换或清除个人头像（昵称与签名仍可修改）
+  if (req.user!.isGuest && (body.avatarData !== undefined || body.avatar !== undefined)) {
+    throw forbidden('访客不能上传或更换头像。');
+  }
   const current = await prisma.user.findUnique({ where: { id: userId }, select: { avatar: true } });
   const oldAvatar = current?.avatar || '';
   const patch: { signature?: unknown; avatar?: unknown; nickname?: unknown } = {};

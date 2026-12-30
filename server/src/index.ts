@@ -4,6 +4,7 @@ import { createApp } from './app.js';
 import { cleanOldRooms, flushAllRooms, pingRoomStreams } from './services/roomService.js';
 import { pingSocialStreams } from './services/socialService.js';
 import { ensureDefaultAdmin } from './services/adminService.js';
+import { cleanStaleGuests } from './services/guestService.js';
 import { pruneRateLimits } from './lib/rateLimit.js';
 import { pruneAdminGuard } from './lib/adminGuard.js';
 
@@ -31,9 +32,22 @@ async function bootstrap(): Promise<void> {
   }, 20_000);
   timer.unref();
 
+  // 闲置访客账号清理：启动时执行一次，之后每 30 分钟检查一次
+  const sweepGuests = (): void => {
+    cleanStaleGuests()
+      .then((removed) => {
+        if (removed > 0) console.log(`[guests] 已清理 ${removed} 个闲置访客账号`);
+      })
+      .catch((error) => console.warn('[guests] 清理访客账号失败：', error));
+  };
+  sweepGuests();
+  const guestTimer = setInterval(sweepGuests, 30 * 60_000);
+  guestTimer.unref();
+
   async function shutdown(signal: string): Promise<void> {
     console.log(`收到 ${signal}，正在关闭服务…`);
     clearInterval(timer);
+    clearInterval(guestTimer);
     server.close(() => {
       void flushAllRooms()
         .catch((error) => console.warn('[rooms] 关闭前刷新房间失败：', error))

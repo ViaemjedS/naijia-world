@@ -1764,7 +1764,15 @@ async function handleAction(action, el, event) {
       renderPanel(); break;
     }
     case 'submit-orders': {
-      if (!state.room || !viewerPlayer()) break;
+      if (!state.room || !viewerPlayer() || state.netBusy) break;
+      const viewer = viewerPlayer();
+      if (viewer.submitted || state.game?.status !== 'playing' || viewer.eliminated) break;
+      openConfirmSubmitModal();
+      break;
+    }
+    case 'confirm-submit-orders': {
+      if (!state.room || !viewerPlayer() || state.netBusy) break;
+      closeModal({ fromButton: true });
       state.targeting = null; state.pendingMove = null; renderTroopPicker();
       closeDrawer();
       const beforeRound = state.game?.round;
@@ -1971,6 +1979,24 @@ function openResultModal() {
       </div>
     </div>
   </div>`, 'result');
+}
+
+function openConfirmSubmitModal() {
+  const viewer = viewerPlayer();
+  if (!viewer || viewer.submitted) return;
+  const count = state.draft.length;
+  const totals = draftTotals(viewer);
+  const remainingAp = Math.max(0, viewer.ap - totals.ap);
+  const title = count ? '锁定部署？' : '结束回合？';
+  const desc = count
+    ? `已安排 ${count} 项部署，消耗 ${totals.ap} 行动点${remainingAp > 0 ? `，剩余 ${remainingAp} 点将作废` : ''}。锁定后本回合不能再修改，将等待其他领主或立即结算。`
+    : '你还没有安排任何部署。确认后将直接结束本回合，等待其他领主或立即结算，无法再下达指令。';
+  setModal(`<div class="modal-card submit-confirm-card">
+    <div class="modal-head"><div><h2>${ic(count ? 'padlock' : 'hourglass')} ${title}</h2><p>${desc}</p></div><button class="modal-close" data-action="close-modal">×</button></div>
+    <div class="modal-body">
+      <div class="modal-actions"><button class="ghost-btn" data-action="close-modal">取消</button><button class="primary-btn" data-action="confirm-submit-orders">${count ? '确认锁定部署' : '确认结束回合'}</button></div>
+    </div>
+  </div>`, 'confirm-submit');
 }
 
 function openConfirmDestroyModal() {

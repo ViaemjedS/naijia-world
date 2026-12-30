@@ -65,6 +65,8 @@ fi
 
 # ---------- 3. 获取代码 ----------
 log "获取项目代码到 ${APP_DIR}"
+# 仓库首次构建后会 chown 给运行用户 APP_USER；root 再次更新代码时需声明 safe.directory，否则 git 报 dubious ownership
+git config --global --add safe.directory "${APP_DIR}" 2>/dev/null || true
 if [ -d "${APP_DIR}/.git" ]; then
   git -C "${APP_DIR}" fetch origin "${BRANCH}"
   git -C "${APP_DIR}" reset --hard "origin/${BRANCH}"

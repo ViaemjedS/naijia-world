@@ -1,19 +1,39 @@
 # 奶家世界 · 项目长期记忆
 
-> 新会话先读根目录 `AGENTS.md`（项目地图/命令/坑），再翻 `.workbuddy/memory/` 最近几天的日志。
+> 新会话按顺序读：`AGENTS.md`（项目地图/命令/坑）→ 本文件 → `.workbuddy/memory/` 最近几天的日志 → 需要时 `git log --oneline -15`。
 
 ## 当前状态（截至 2026-12-30）
-- 已完成从零依赖版本到 **Express 5 + TS 后端 / Vue 3 + Vite + TS 前端 / MySQL 8 + Prisma** 的重构（`server/`、`web/` workspaces）；根目录旧实现仅保留不再维护。
-- 界面：四个 Tab 页（首页 `/`、趣物 `/fun`、聊天 `/chat`、我的 `/me`）+ 登录/注册页 + 管理后台 `/admin` 统一为**简洁白色主题**；手机底部四栏导航，≥900px 变左侧 218px 侧栏；奶家争霸入口在「趣物」，游戏页 `/game` 保留中世纪风格与 `<KeepAlive>`，序章 CG 仅在趣物点「观看序章」后加载。
-- 聊天：私聊「对方正在输入...」、群聊「名称正在输入...」（多人超宽压缩为「名称，名称等正在输入...」），私聊已读/未读回执，群聊不显示已读；SSE `/api/social/events` 驱动未读与推送。
-- 管理后台 `/admin`（独立会话，不在导航）：概览、用户搜索/停用/恢复/重置口令/删除、邀请口令批量生成/收回/清理、修改管理员密码；防爆破按 IP 与全局锁定，登录页有剩余次数与 `mm:ss` 锁定倒计时、显示密码、失败诊断（长度/空白/字符码）。
-- 本地开发服务：Express 4173 + Vite 5173（`npm run dev` 或分别 `-w server` / `-w web`）；用户自用数据库 MySQL `naijia_world`。
-- 验收：`npm run typecheck`、`npm run build`、`npm test`（17 项）、`scripts/e2e.mjs`（60+ 断言，双视口）均通过；变更详情见 2026-12-29 / 2026-12-30 日志与 README。
+- 已从零依赖版本重构为 **Express 5 + TS 后端 / Vue 3 + Vite + TS 前端 / MySQL 8 + Prisma**（`server/`、`web/` workspaces）；根目录旧实现保留不再维护。
+- 界面：首页 `/`、趣物 `/fun`、聊天 `/chat`、我的 `/me` 四个 Tab 页 + 登录 `/login`、注册 `/register` + 管理后台 `/admin` 统一**简洁白色主题**；手机底部四栏导航，≥900px 变左侧 218px 侧栏；奶家争霸入口在「趣物」，游戏页 `/game` 保留中世纪风格与 `<KeepAlive>`，序章 CG 点击「观看序章」后才加载。
+- 聊天：私聊「对方正在输入...」、群聊「名称正在输入...」（多人超宽压缩为「名称，名称等正在输入...」），私聊已读/未读回执，群聊不显示已读；SSE `/api/social/events` 驱动未读与会话更新。
+- 管理后台 `/admin`（独立会话，不在导航）：概览、用户搜索/停用/恢复/重置口令/删除、邀请口令批量生成/收回/清理、改密码；防爆破按 IP 与全局锁定；登录页有剩余次数、`mm:ss` 倒计时、显示密码、失败诊断（长度/空白/字符码）。
+- 本地：Express 4173 + Vite 5173；MySQL `127.0.0.1:3306/naijia_world`；`server/.env` 在本机（gitignore，勿提交）。
+- 验收：`npm run typecheck`、`npm run build`、`npm test`（17 项）、`scripts/e2e.mjs`（60+ 断言、双视口）均通过。
+
+## 用户与协作偏好
+- 用中文、直接给结论与操作步骤；改动后说明验证结果，不夸大、不藏问题。
+- 喜欢简洁白色风格，手机优先再适配桌面；游戏页保持原中世纪风格。
+- 反感“临时口令/占位密码”干扰：管理员密码只用用户本人在终端设定的那一串。
+- 希望每个新会话都能接上之前的工作（靠本文件 + 日志 + git 历史）；收尾要提交 git。
+
+## 常用任务入口
+- 起服务：`npm run dev`（同时 4173+5173，浏览器开 http://localhost:5173）；只重启后端 `npm run dev -w server`。
+- 生成邀请口令：`npm run invite -- new --note 朋友A --days 30`（明文只显示一次）；`revoke <id>`、`prune`。
+- 管理员忘记密码：请用户自己终端运行 `npm run admin -- reset-password`（不要经手密码）。
+- 改表结构：`npm run db:push`（线上/别的机器升级也要先跑一次）。
+- 聊天问题看 `server/src/services/socialService.ts` 与 `web/src/stores/chat.ts`；管理登录问题看 `server/src/lib/adminGuard.ts` 与 `server/src/routes/admin.ts`。
+- 验收后清数据：删测试 `User`（级联群/好友/消息）、删测试 `GameRoom`、`invite revoke` 未用口令 + `invite prune`。
+
+## 已知遗留 / 下一步
+- 腾讯云 `43.139.191.225` 上仍是旧零依赖版本（systemd `naijia-world`，`127.0.0.1:4173`）；迁到新栈需在服务器装 MySQL 8 / Node 22、`npm install`、`db:push`、`npm run build`、改 systemd 启动为 `npm start`。
+- 域名 `milkhome.site` 备案中，80/443 未开；之后用 Caddy 反代 `127.0.0.1:4173` 并配 HTTPS。
+- 正在输入状态、管理登录限速存在进程内存，多实例部署前要换共享存储。
+- 本机环境直连不了 github.com，`git push origin main` 需用户在网络可达的终端执行（本地领先 origin 若干提交）。
+- 根目录旧版 `server.mjs / src / public` 仍保留可运行但不再开发。
 
 ## 固定规则
-- **口令绝不经我手**：工具链会替换疑似口令的字面量；不要生成/重置/核对用户或管理员密码，不展示任何明文口令。管理员重置由用户在本机终端执行 `npm run admin -- reset-password`。
-- 管理员账号固定 `mrsk`，密码由用户自行在终端设定；源码不放明文。
-- 视觉一律简洁白色主题（`web/src/styles/app.css` 的 `app-body` 体系），除非用户明确要求其他风格；桌面断点 900px。
+- **口令绝不经我手**：工具链会把疑似口令字面量替换成占位串，写入/校验的都不是用户真实口令。不生成、不重置、不核对用户/管理员密码，不展示任何明文；管理员重置由用户终端执行 `npm run admin -- reset-password`。
+- 管理员账号固定 `mrsk`，密码由用户自行设定，源码不放明文。
+- 视觉一律简洁白色主题（`web/src/styles/app.css` 的 `app-body` 体系），除非用户明确要求；桌面断点 900px。
 - 测试产生的账号/群/房间/未用邀请口令要清干净，不留脏数据。
-- 每次实质改动收尾：更新 README 相关章节 → 追加当天 `.workbuddy/memory/YYYY-MM-DD.md` → `git` 提交（格式见 AGENTS.md）；推送远端先征得同意。
-- 回答问题、写日志、写提交信息都用中文；不暴露内部工具名，不夸大验证结果。
+- 每次实质改动收尾：更新 README 相关章节 → 追加当天 `.workbuddy/memory/YYYY-MM-DD.md` → `npm run typecheck && npm test` → `git` 提交（格式见 AGENTS.md）；推送远端先征得同意。

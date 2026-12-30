@@ -70,14 +70,27 @@ docker run --rm -p 4173:4173 \
 
 `render.yaml` 已按新架构更新：构建命令 `npm ci && npm run build`、启动命令 `npm start`，需要手动填写 `DATABASE_URL` 与 `SESSION_SECRET` 两个环境变量（标了 `sync: false`，不会存进仓库）。整体步骤仍是 **New → Blueprint → 选仓库 → 填环境变量 → Deploy**。注意 Render 免费实例同样会休眠，且需要外部 MySQL。
 
-## 四、长期稳定的路线：香港轻量服务器（推荐）
+## 四、自建服务器（海外/香港轻量，推荐长期使用）
 
-Back4App 免费容器 256 MB 内存 + 临时磁盘 + 外部免费数据库，只适合临时给朋友试玩。想长期稳定，前面看过的阿里云中国香港轻量（通用型 2核2G，约 34 元/月 / 408 元/年，免备案）更合适：
+Back4App 免费容器 256 MB 内存 + 临时磁盘 + 外部免费数据库，只适合临时试玩。长期稳定建议用一台自己的轻量服务器（阿里云中国香港/印度尼西亚等海外地域免 ICP 备案），应用和 MySQL 放在同一台机器上，域名解析过去即可用 HTTPS。
 
-1. 系统选 Ubuntu 22.04/24.04，安装 Node 22 与 MySQL 8，建库 `naijia_world`（utf8mb4）。
-2. 上传代码（或 `git clone`），在 `server/.env` 写 `DATABASE_URL`、`SESSION_SECRET`、`HOST=127.0.0.1`、`PORT=4173`。
-3. `npm ci && npm run build && npm run db:push`，用 `pm2` 或 `systemd` 守护 `npm start`。
-4. Nginx 反向代理到 `127.0.0.1:4173`，为 SSE 路径关闭缓冲（`proxy_buffering off`），用 certbot 申请 HTTPS 证书；域名 `milkhome.site` 解析到服务器 IP 即可（香港免 ICP 备案）。
+**一键部署脚本**（Ubuntu 22.04/24.04，root 或 sudo 运行）：
+
+```bash
+ssh root@你的服务器IP
+git clone --depth 1 https://github.com/ViaemjedS/naijia-world.git /opt/naijia-world
+bash /opt/naijia-world/scripts/deploy-server.sh
+# 如需自动申请 HTTPS（先把域名 A 记录指向服务器 IP，并在控制台防火墙放行 80/443）：
+# DOMAIN=game.milkhome.site EMAIL=你的邮箱 bash /opt/naijia-world/scripts/deploy-server.sh
+```
+
+脚本会做这些事：内存不足 2G 时加 2G swap 并给 MySQL 减负 → 安装 Node 22、MySQL 8、Nginx → 拉取 `main` 分支到 `/opt/naijia-world` → 首次运行自动建库 `naijia_world`/用户 `naijia`，生成随机数据库密码与 `SESSION_SECRET` 写入 `server/.env`（`chmod 600`，不回显）→ `npm ci`、`prisma generate`、`npm run build`、`prisma db push` → 写 systemd 服务 `naijia-world.service`（`ExecStartPre` 自动同步表结构，异常自动重启）→ Nginx 反代 `127.0.0.1:4173`（SSE 路径关闭缓冲）→ 健康检查 `/api/health`。重复运行脚本即更新代码（保留 `server/.env` 与数据库）。
+
+部署后：
+- 访问 `http://服务器IP`（或绑定的域名）即登录页；`/admin` 管理后台。首次管理员仍按 `ADMIN_USERNAME/ADMIN_PASSWORD` 或源码内置哈希初始化；忘记密码在服务器执行 `cd /opt/naijia-world && npm run admin -- reset-password`。
+- 控制台**防火墙**要放行入方向 TCP 22、80、443（不要放行 3306）。
+- 常用运维：`systemctl status naijia-world`、`journalctl -u naijia-world -f`、`systemctl restart naijia-world`。
+- 手动步骤等价于：装 Node 22 + MySQL 8、建库、写 `server/.env`（`DATABASE_URL`、`SESSION_SECRET`、`HOST=127.0.0.1`、`PORT=4173`）、`npm ci && npm run build && npm run db:push`、systemd/pm2 守护 `npm start`、Nginx 反代（SSE 关缓冲）并 certbot 申请证书。
 
 ## 五、上线前检查
 

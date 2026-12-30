@@ -11,6 +11,7 @@
 - 管理后台 `/admin`（独立会话，不在导航）：概览（不含访客）、用户搜索/停用/恢复/重置口令/删除、「快速创建账户」（昵称/账号/口令可选，留空自动生成，创建后展示一次性账号+口令）、访客标记徽章、邀请口令批量生成/收回/清理、改密码；防爆破按 IP 与全局锁定；登录页有剩余次数、`mm:ss` 倒计时、显示密码、失败诊断（长度/空白/字符码）。
 - 奶家争霸（2026-12-30 晚）：游戏页移除「会客厅」入口与右下角悬浮账号栏（`AuthBar.vue` 已删）；房间准备阶段新增「备战闲谈」聊天面板（手机/桌面自适应），准备阶段聊天带入对局；房间数据内存为准 + 写库防抖，聊天只存内存并走 SSE `chat` 增量事件；对局结束立即删库、广播 `closed`，内存留 3 分钟供看结算；全员离开/房主结束/闲置过期即销毁内存、SSE 与库记录；对局中退出视为退出争夺避免卡局。
 - 本地：Express 4173 + Vite 5173；MySQL `127.0.0.1:3306/naijia_world`；`server/.env` 在本机（gitignore，勿提交）。近期 schema 变更：`User.nickname`、`User.isGuest`（都已 `db:push`，别的环境升级也要跑一次）。
+- 用户新购服务器（2026-12-30 晚）：阿里云轻量 印度尼西亚（雅加达）Ubuntu 24.04，实例 `782cab565a654b5589ec98ce470ef8e5`（名称 Ubuntu-toap），公网 `147.139.195.64`、私有 `172.19.0.52`，到期 2027-01-30；当时未绑定密钥。部署用 `scripts/deploy-server.sh`（安装 Node22/MySQL8/Nginx、建库、生成 `.env`、systemd、反代，支持 `DOMAIN`/`EMAIL` 自动 certbot）。海外机免备案，域名 `milkhome.site` 解析 A 记录到该 IP 即可。
 - 部署（2026-12-30 晚）：根目录 `Dockerfile` 已改为新栈（`npm ci` + 构建 + `server/docker-entrypoint.sh` 启动前 `prisma db push`），`.dockerignore` 排除旧零依赖文件与 `.env`/存储/构建产物，`render.yaml` 同步更新，`DEPLOYMENT.md` 重写。Back4App Containers 部署必须额外提供公网 MySQL（`DATABASE_URL`）与 ≥32 位 `SESSION_SECRET`，面板 Port 手动填 `4173`；之前部署失败是因为根 Dockerfile 还是旧版（`USER node` 写不了 `/app/data` 且缺少数据库）。
 - 验收：`npm run typecheck`、`npm run build`、`npm test`（17 项）、`scripts/e2e.mjs`（60+ 断言、双视口）均通过。
 

@@ -83,7 +83,8 @@ $env:E2E_BASE='http://127.0.0.1:4173'; $env:E2E_TOKEN='XXXX-XXXX-XXXX-XXXX'; npm
 4. **聊天实时逻辑**在 `server/src/services/socialService.ts` + `web/src/stores/chat.ts`：SSE `/api/social/events` 推 `update` / `typing`；正在输入为进程内 Map（TTL 4.5s，发消息即清），**多实例部署需改共享存储**；已读回执复用 `ChatRead` 表，仅私聊显示、群聊恒为 `false`。
 5. **管理后台**：`/api/admin/*` 用独立 Cookie `nj_admin`（HttpOnly + SameSite=Strict + Path=/api/admin + 8h，签名含口令指纹，改密即失效），写操作必须带 `x-admin-request: 1` 且校验 `Origin`；登录按 IP 5 次/10 分钟锁 15 分钟、全局 10 次/30 分钟锁 30 分钟（进程内，重启清零）。改管理接口时别把这些防护拆掉。
 6. **测试数据要清干净**：用测试账号注册会消耗邀请口令、建房间/群/消息。收尾前删测试 `User`（会级联群/好友/消息）、删测试 `GameRoom`、`revoke` 未用口令并 `prune`，别把脏数据留在用户的真实库里。
-7. `server` 与 `web` 的类型检查是严格的；改完代码至少跑 `npm run typecheck`，涉及界面跑 `npm run build -w web`，提交前跑 `npm test`。不要把 `server/.env`、`server/dist`、`web/dist`、`server/storage`、`.runtime/`、`data/` 之类提交进仓库。
+7. **房间生命周期与性能**（`server/src/services/roomService.ts` + `web/src/legacy/game.js`）：房间以内存为准，写库 350ms 防抖 + 串行写队列；聊天只存内存（最多 80 条）且只推 SSE `chat` 增量事件；对局结束立即删库并广播 `closed`，内存保留 3 分钟供看结算；全员离开 / 房主 `destroy` / 闲置过期都会销毁内存、SSE 与数据库记录。前端聊天走增量追加而非整页重绘，大厅输入草稿在重绘后保留。游戏页不再有会客厅入口与悬浮账号栏（`AuthBar` 已删除）。
+8. `server` 与 `web` 的类型检查是严格的；改完代码至少跑 `npm run typecheck`，涉及界面跑 `npm run build -w web`，提交前跑 `npm test`。不要把 `server/.env`、`server/dist`、`web/dist`、`server/storage`、`.runtime/`、`data/` 之类提交进仓库。
 
 ## Git 工作流
 

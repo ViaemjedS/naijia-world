@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import AuthBar from './components/AuthBar.vue';
 import { useAuthStore } from './stores/auth';
 import { useChatStore } from './stores/chat';
 
@@ -9,7 +8,6 @@ const route = useRoute();
 const auth = useAuthStore();
 const chat = useChatStore();
 
-const showBar = computed(() => route.meta.authBar === true);
 const isTabPage = computed(() => Boolean(route.meta.tab));
 const isAuthPage = computed(() => route.meta.auth === true);
 const isAdminPage = computed(() => route.meta.admin === true);
@@ -48,5 +46,4 @@ watch(
       <component :is="Component" />
     </KeepAlive>
   </RouterView>
-  <AuthBar v-if="showBar" />
 </template>

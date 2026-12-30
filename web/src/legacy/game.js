@@ -43,6 +43,7 @@ const state = {
   gameKey: null, lastRoundForSplash: null, resultDismissed: false,
   modalName: null, eventSource: null, eventSourceKey: '', netBusy: false, splashTimer: null,
   roomVersion: null, chatVersion: null, chatDraft: '', chatFocused: false, unreadChat: 0,
+  lobbyChatDraft: '', lobbyChatFocused: false, leaving: false,
   drawerOpen: false,
   mapLabels: window.innerWidth > 860, showProposals: false, showDraft: false,
 };
@@ -193,26 +194,37 @@ function applyServerState(data) {
   const chatUnchanged = sameRoom && data.room.chatVersion === previousRoom.chatVersion && chat.length === (previousRoom.chat?.length || 0);
   if (versionUnchanged && chatUnchanged) return;
 
-  if (versionUnchanged && sameRoom && state.screen === 'game') {
+  // 仅聊天变化：走增量更新，避免整页/整局重绘
+  if (versionUnchanged && sameRoom) {
     const previousChatCount = previousRoom.chat?.length || 0;
     state.room = data.room;
     state.roomVersion = data.room.version;
     state.chatVersion = data.room.chatVersion;
-    if (state.activeTab === 'chat') {
-      state.unreadChat = 0;
-      updateChatMessagesOnly();
-    } else if (chat.length > previousChatCount) {
-      state.unreadChat += chat.slice(previousChatCount).filter((m) => m.from !== state.viewerId).length;
+    if (state.screen === 'game') {
+      if (state.activeTab === 'chat') {
+        state.unreadChat = 0;
+        updateChatMessagesOnly();
+      } else if (chat.length > previousChatCount) {
+        state.unreadChat += chat.slice(previousChatCount).filter((m) => m.from !== state.viewerId).length;
+      }
+      updateChatTabNotice();
+      renderDock();
+      return;
     }
-    updateChatTabNotice();
-    return;
+    if (state.screen === 'lobby') {
+      updateLobbyChatOnly();
+      return;
+    }
   }
 
   if (!sameRoom) {
     state.unreadChat = 0;
     state.chatDraft = '';
     state.chatFocused = false;
+    state.lobbyChatDraft = '';
+    state.lobbyChatFocused = false;
   }
+  const wasScreen = state.screen;
   state.room = data.room;
   state.roomVersion = data.room.version;
   state.chatVersion = data.room.chatVersion;
@@ -223,6 +235,10 @@ function applyServerState(data) {
   if (state.modalName && state.modalName !== 'result') closeModal();
 
   if (state.room.status === 'lobby' || !state.game) {
+    if (wasScreen !== 'lobby') {
+      state.lobbyChatDraft = '';
+      state.lobbyChatFocused = false;
+    }
     state.screen = 'lobby';
     state.gameKey = null;
     state.selectedNode = null;
@@ -278,8 +294,56 @@ function connectEvents(roomId) {
   source.addEventListener('state', (event) => {
     try { applyServerState(JSON.parse(event.data)); } catch { /* ignore malformed event */ }
   });
+  source.addEventListener('chat', (event) => {
+    try { applyChatEvent(JSON.parse(event.data)); } catch { /* ignore malformed event */ }
+  });
+  source.addEventListener('closed', (event) => {
+    let payload = {};
+    try { payload = JSON.parse(event.data) || {}; } catch { /* ignore malformed event */ }
+    handleRoomClosed(payload);
+  });
   state.eventSource = source;
   state.eventSourceKey = key;
+}
+
+function applyChatEvent(data) {
+  const message = data?.message;
+  if (!state.room || !message || typeof message !== 'object') return;
+  const version = Number(data.chatVersion) || 0;
+  if (version && version <= (state.room.chatVersion || 0)) return;
+  const list = state.room.chat || (state.room.chat = []);
+  if (!list.some((m) => m.id === message.id)) list.push(message);
+  if (list.length > 80) list.splice(0, list.length - 80);
+  if (version) state.room.chatVersion = version;
+  state.chatVersion = state.room.chatVersion;
+  if (state.screen === 'game') {
+    if (state.activeTab === 'chat' && $('#chatMessages')) {
+      state.unreadChat = 0;
+      appendChatMessageTo($('#chatMessages'), message);
+      const count = $('#chatCount');
+      if (count) count.textContent = `${list.length}/80 · 不保存`;
+    } else if (message.from !== state.viewerId) {
+      state.unreadChat += 1;
+    }
+    updateChatTabNotice();
+    renderDock();
+  } else if (state.screen === 'lobby') {
+    const box = $('#lobbyChatMessages');
+    if (box) {
+      appendChatMessageTo(box, message);
+      const count = $('#lobbyChatCount');
+      if (count) count.textContent = `${list.length}/80`;
+    }
+  }
+}
+
+function handleRoomClosed(data) {
+  if (!state.room || state.leaving) return;
+  const reason = data?.reason;
+  resetRoomLocal();
+  renderHome();
+  if (reason === 'empty') showToast('房间已解散，数据已销毁。');
+  else showToast('房间已结束，房间数据已销毁。');
 }
 
 function closeEvents() {
@@ -384,6 +448,9 @@ async function tryResumeRoom() {
 
 async function leaveRoom() {
   const roomId = state.room?.id;
+  state.leaving = true;
+  // 先断开 SSE，避免服务器广播 closed 事件与主动离开的界面重置重复
+  closeEvents();
   if (roomId) {
     try {
       await fetch(`/api/rooms/${roomId}/leave`, {
@@ -392,22 +459,35 @@ async function leaveRoom() {
       });
     } catch { /* local navigation still works */ }
   }
+  resetRoomLocal();
+  renderHome();
+}
+
+function resetRoomLocal() {
   saveActiveRoom('');
   closeEvents();
   closeModal();
   state.room = null; state.game = null; state.viewerId = ''; state.gameKey = null;
+  state.roomVersion = null; state.chatVersion = null;
   state.draft = []; state.targeting = null; state.pendingMove = null; state.selectedNode = null;
-  state.drawerOpen = false;
+  state.drawerOpen = false; state.unreadChat = 0;
+  state.chatDraft = ''; state.chatFocused = false;
+  state.lobbyChatDraft = ''; state.lobbyChatFocused = false;
+  state.leaving = false;
   const url = new URL(location.href);
   url.searchParams.delete('room');
   history.replaceState({}, '', url.pathname);
-  renderHome();
 }
 
 // ---------- Lobby ----------
 
 function renderLobby() {
   const room = state.room;
+  const prevChatInput = $('#lobbyChatInput');
+  if (prevChatInput) {
+    state.lobbyChatDraft = prevChatInput.value;
+    state.lobbyChatFocused = document.activeElement === prevChatInput;
+  }
   const viewer = room.members.find((m) => m.id === state.viewerId);
   const isHost = room.hostId === state.viewerId;
   const slots = [];
@@ -470,15 +550,37 @@ function renderLobby() {
       <div><span class="lobby-kicker">${room.aiFill ? '快速试玩房间' : '真人联机房间'} · ${room.maxPlayers} 人局</span><h1>选择阵营，准备落子</h1><p>前 3 回合不能互相进攻，这段时间用来扩张、发展专属建筑和派遣使者。</p></div>
       <button type="button" class="code-box" data-action="copy-room-code" title="点击复制房间码"><small>房间码 · 点击复制</small><strong>${room.id}</strong><span>邀请链接已写入当前地址</span></button>
     </div>
-    <div class="seats-grid" style="--seat-cols:${Math.min(room.maxPlayers, 4)}">${seatHtml}</div>
-    <div class="lobby-bottom">
-      <div class="lobby-note">${note}</div>
-      <div class="lobby-actions">
-        <button type="button" class="ghost-btn" data-action="copy-invite-link">${ic('linked-rings')} 复制邀请链接</button>
-        ${isHost ? `<button type="button" class="primary-btn" data-action="start-game" ${readyToStart ? '' : 'disabled'}>${ic('crossed-swords')} ${room.aiFill ? '开始对局' : '开始联机对局'}</button>` : '<button type="button" class="ghost-btn" disabled>等待房主开始…</button>'}
+    <div class="lobby-body">
+      <div class="seats-grid" style="--seat-cols:${Math.min(room.maxPlayers, 4)}">${seatHtml}</div>
+      <div class="lobby-bottom">
+        <div class="lobby-note">${note}</div>
+        <div class="lobby-actions">
+          <button type="button" class="ghost-btn" data-action="copy-invite-link">${ic('linked-rings')} 复制邀请链接</button>
+          ${isHost ? `<button type="button" class="primary-btn" data-action="start-game" ${readyToStart ? '' : 'disabled'}>${ic('crossed-swords')} ${room.aiFill ? '开始对局' : '开始联机对局'}</button>` : '<button type="button" class="ghost-btn" disabled>等待房主开始…</button>'}
+        </div>
       </div>
+      <aside class="lobby-chat" aria-label="准备阶段聊天">
+        <div class="lobby-chat-head"><strong>${ic('chat-bubble')} 备战闲谈</strong><span id="lobbyChatCount">${(room.chat || []).length}/80</span></div>
+        <div class="lobby-chat-messages" id="lobbyChatMessages">${renderChatMessages(room.chat || [], LOBBY_CHAT_EMPTY)}</div>
+        <div class="chat-composer">
+          <input id="lobbyChatInput" type="text" maxlength="200" autocomplete="off" placeholder="说点什么…（最多 200 字）" value="${esc(state.lobbyChatDraft)}">
+          <button type="button" class="primary-btn" data-action="send-lobby-chat">发送</button>
+        </div>
+        <div class="lobby-chat-tip">仅当前房间可见 · 对局结束即销毁</div>
+      </aside>
     </div>
   </div>`;
+  requestAnimationFrame(() => {
+    const box = $('#lobbyChatMessages');
+    if (box) box.scrollTop = box.scrollHeight;
+    if (state.lobbyChatFocused) {
+      const input = $('#lobbyChatInput');
+      if (input) {
+        input.focus({ preventScroll: true });
+        input.setSelectionRange(input.value.length, input.value.length);
+      }
+    }
+  });
 }
 
 async function copyText(text, okMessage) {
@@ -1176,21 +1278,47 @@ function formatChatTime(ts) {
   }
 }
 
-function renderChatMessages(messages) {
+const LOBBY_CHAT_EMPTY = { title: '还没有人发言', text: '和未来的对手打个招呼，聊聊各自想选的阵营。' };
+
+function renderChatMessage(message) {
+  const self = message.from === state.viewerId;
+  const faction = FACTIONS[message.faction] || null;
+  const meta = faction ? `${faction.name} · ${formatChatTime(message.ts)}` : formatChatTime(message.ts);
+  return `<div class="chat-message ${self ? 'self' : ''}">
+    <span class="chat-avatar ${faction ? `f-${message.faction}` : 'f-none'}">${(faction || FACTIONS.dragon).icon}</span>
+    <div class="chat-bubble">
+      <div class="chat-meta-line"><b>${self ? '你' : esc(message.name)}</b><small>${meta}</small></div>
+      <p>${esc(message.text)}</p>
+    </div>
+  </div>`;
+}
+
+function renderChatMessages(messages, empty = null) {
   if (!messages.length) {
-    return `<div class="chat-empty"><span>${ic('chat-bubble')}</span><strong>还没有人说话</strong><p>和盟友商量进攻，或者先礼貌地宣布“和平”。</p></div>`;
+    const title = empty?.title || '还没有人说话';
+    const text = empty?.text || '和盟友商量进攻，或者先礼貌地宣布“和平”。';
+    return `<div class="chat-empty"><span>${ic('chat-bubble')}</span><strong>${esc(title)}</strong><p>${esc(text)}</p></div>`;
   }
-  return messages.map((message) => {
-    const self = message.from === state.viewerId;
-    const faction = FACTIONS[message.faction] || FACTIONS.dragon;
-    return `<div class="chat-message ${self ? 'self' : ''}">
-      <span class="chat-avatar f-${message.faction || 'dragon'}">${faction.icon}</span>
-      <div class="chat-bubble">
-        <div class="chat-meta-line"><b>${self ? '你' : esc(message.name)}</b><small>${faction.name} · ${formatChatTime(message.ts)}</small></div>
-        <p>${esc(message.text)}</p>
-      </div>
-    </div>`;
-  }).join('');
+  return messages.map(renderChatMessage).join('');
+}
+
+function appendChatMessageTo(box, message) {
+  if (!box) return;
+  const empty = box.querySelector('.chat-empty');
+  if (empty) empty.remove();
+  box.insertAdjacentHTML('beforeend', renderChatMessage(message));
+  while (box.children.length > 80) box.firstElementChild.remove();
+  box.scrollTop = box.scrollHeight;
+}
+
+function updateLobbyChatOnly() {
+  const box = $('#lobbyChatMessages');
+  if (!box) return;
+  const messages = state.room?.chat || [];
+  box.innerHTML = renderChatMessages(messages, LOBBY_CHAT_EMPTY);
+  const count = $('#lobbyChatCount');
+  if (count) count.textContent = `${messages.length}/80`;
+  box.scrollTop = box.scrollHeight;
 }
 
 function renderChatTab() {
@@ -1202,7 +1330,7 @@ function renderChatTab() {
       <input id="chatInput" type="text" maxlength="200" autocomplete="off" placeholder="说点什么…（最多 200 字）" value="${esc(state.chatDraft)}">
       <button type="button" class="primary-btn" data-action="send-chat">发送</button>
     </div>
-    <div class="chat-disclaimer">简易聊天只存在当前房间内存中，新开一局或服务重启后自动清空。</div>
+    <div class="chat-disclaimer">聊天只存在当前房间内存中，对局结束或新开一局后自动销毁。</div>
   </div>`;
 }
 
@@ -1553,6 +1681,23 @@ async function handleAction(action, el, event) {
       }
       break;
     }
+    case 'send-lobby-chat': {
+      const input = $('#lobbyChatInput');
+      const text = String(input?.value ?? state.lobbyChatDraft ?? '').trim();
+      if (!text) { showToast('先输入聊天内容。'); break; }
+      if (!state.room) break;
+      state.lobbyChatFocused = true;
+      const data = await runApi(`/api/rooms/${state.room.id}/chat`, { clientId: state.clientId, text });
+      if (data?.room) {
+        state.lobbyChatDraft = '';
+        const currentInput = $('#lobbyChatInput');
+        if (currentInput) {
+          currentInput.value = '';
+          currentInput.focus({ preventScroll: true });
+        }
+      }
+      break;
+    }
     case 'add-recruit': tryAddOrder({ type: 'recruit', nodeId: Number(el.dataset.node) }); break;
     case 'add-build': tryAddOrder({ type: 'build', nodeId: Number(el.dataset.node), kind: 'faction' }); break;
     case 'add-upgrade': tryAddOrder({ type: 'build', nodeId: Number(el.dataset.node), kind: 'upgrade' }); break;
@@ -1630,6 +1775,20 @@ async function handleAction(action, el, event) {
     case 'rematch': {
       await runApi(`/api/rooms/${state.room.id}/rematch`, { clientId: state.clientId }, '已回到房间大厅，可以再来一局。');
       closeModal(); break;
+    }
+    case 'destroy-room': openConfirmDestroyModal(); break;
+    case 'confirm-destroy-room': {
+      if (!state.room) break;
+      state.leaving = true;
+      const data = await runApi(`/api/rooms/${state.room.id}/destroy`, { clientId: state.clientId });
+      if (data?.ok) {
+        resetRoomLocal();
+        showToast('房间已结束，数据已销毁。', 'success');
+        renderHome();
+      } else {
+        state.leaving = false;
+      }
+      break;
     }
     case 'close-result': closeModal({ fromButton: true }); break;
     default: break;
@@ -1791,10 +1950,20 @@ function openResultModal() {
       <div class="result-actions">
         ${isHost ? `<button class="primary-btn" data-action="rematch">${ic('linked-rings')} 再来一局</button>` : ''}
         <button class="secondary-btn" data-action="close-result">留在棋盘看看</button>
+        ${isHost ? `<button class="secondary-btn" data-action="destroy-room">${ic('cancel')} 结束房间</button>` : ''}
         <button class="ghost-btn" data-action="leave-room">返回首页</button>
       </div>
     </div>
   </div>`, 'result');
+}
+
+function openConfirmDestroyModal() {
+  setModal(`<div class="modal-card">
+    <div class="modal-head"><div><h2>${ic('cancel')} 结束房间？</h2><p>所有成员会回到首页，房间与聊天数据立即销毁，无法恢复。</p></div><button class="modal-close" data-action="close-modal">×</button></div>
+    <div class="modal-body">
+      <div class="modal-actions"><button class="ghost-btn" data-action="close-modal">取消</button><button class="primary-btn" data-action="confirm-destroy-room">结束并销毁</button></div>
+    </div>
+  </div>`, 'confirm-end');
 }
 
 // ---------- Global listeners ----------
@@ -1822,6 +1991,7 @@ document.addEventListener('input', (event) => {
     if (confirm) confirm.textContent = `确认派出 ${state.pendingMove.count} 兵`;
   }
   if (event.target.id === 'chatInput') state.chatDraft = event.target.value;
+  if (event.target.id === 'lobbyChatInput') state.lobbyChatDraft = event.target.value;
 });
 
 document.addEventListener('change', (event) => {
@@ -1843,6 +2013,10 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Enter' && event.target?.id === 'chatInput' && !event.isComposing) {
     event.preventDefault();
     $('[data-action="send-chat"]')?.click();
+  }
+  if (event.key === 'Enter' && event.target?.id === 'lobbyChatInput' && !event.isComposing) {
+    event.preventDefault();
+    $('[data-action="send-lobby-chat"]')?.click();
   }
 });
 

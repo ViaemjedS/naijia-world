@@ -28,7 +28,6 @@ onMounted(async () => {
         </RouterLink>
         <div class="header-actions">
           <RouterLink class="text-btn" to="/">← 奶家世界</RouterLink>
-          <RouterLink class="text-btn" to="/social">会客厅</RouterLink>
           <button class="text-btn" type="button" data-action="open-rules"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-open-book" /></svg> 玩法说明</button>
           <span class="online-dot"><i></i> 联机服务在线</span>
         </div>
@@ -81,7 +80,7 @@ onMounted(async () => {
             <button class="secondary-btn" type="button" data-action="join-room">加入</button>
           </div>
           <button class="link-btn" type="button" data-action="create-online-room">＋ 创建真人联机房间</button>
-          <div class="entry-foot"><span>已登录领主可入席</span><span>房间状态已持久化到 MySQL</span><span>支持断线重连</span></div>
+          <div class="entry-foot"><span>已登录领主可入席</span><span>对局结束即销毁房间数据</span><span>支持断线重连</span></div>
         </section>
       </main>
 
@@ -95,7 +94,7 @@ onMounted(async () => {
     <section id="lobbyScreen" class="screen lobby-screen hidden">
       <header class="lobby-header">
         <button class="brand brand-button" type="button" data-action="leave-room"><span class="brand-mark"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-dragon-head" /></svg></span><span class="brand-copy"><strong>奶家争霸</strong><small>房间大厅</small></span></button>
-        <div class="header-actions"><RouterLink class="text-btn" to="/">奶家世界</RouterLink><RouterLink class="text-btn" to="/social">会客厅</RouterLink><button class="text-btn" type="button" data-action="leave-room">← 返回首页</button></div>
+        <div class="header-actions"><RouterLink class="text-btn" to="/">奶家世界</RouterLink><button class="text-btn" type="button" data-action="leave-room">← 返回首页</button></div>
       </header>
       <main id="lobbyMain" class="lobby-main"></main>
     </section>

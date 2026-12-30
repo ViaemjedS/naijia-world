@@ -1,7 +1,7 @@
 import { config } from './config.js';
 import { disconnectPrisma, prisma } from './prisma.js';
 import { createApp } from './app.js';
-import { cleanOldRooms, pingRoomStreams } from './services/roomService.js';
+import { cleanOldRooms, flushAllRooms, pingRoomStreams } from './services/roomService.js';
 import { pingSocialStreams } from './services/socialService.js';
 import { ensureDefaultAdmin } from './services/adminService.js';
 import { pruneRateLimits } from './lib/rateLimit.js';
@@ -35,7 +35,9 @@ async function bootstrap(): Promise<void> {
     console.log(`收到 ${signal}，正在关闭服务…`);
     clearInterval(timer);
     server.close(() => {
-      void disconnectPrisma().finally(() => process.exit(0));
+      void flushAllRooms()
+        .catch((error) => console.warn('[rooms] 关闭前刷新房间失败：', error))
+        .finally(() => disconnectPrisma().finally(() => process.exit(0)));
     });
     setTimeout(() => process.exit(0), 5000).unref();
   }

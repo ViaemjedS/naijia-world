@@ -236,8 +236,49 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .lobby-bottom { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-top: 26px; padding-top: 22px; border-top: 1px solid var(--line); }
 .lobby-note { max-width: 560px; color: var(--ink-soft); font-size: 11px; line-height: 1.7; }
 .lobby-note strong { color: var(--ink); }
-.lobby-actions { display: flex; align-items: center; gap: 9px; }
+.lobby-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 9px; }
 .lobby-actions .primary-btn { padding: 13px 24px; white-space: nowrap; }
+.lobby-actions .ghost-btn { white-space: nowrap; }
+.lobby-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-areas: "seats chat" "bottom chat";
+  column-gap: 18px;
+  align-items: stretch;
+}
+.lobby-body .seats-grid { grid-area: seats; }
+.lobby-body .lobby-bottom { grid-area: bottom; }
+.lobby-chat {
+  grid-area: chat;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 300px;
+  max-height: 560px;
+  padding: 13px 12px 11px;
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  background: #f6efdf;
+  overflow: hidden;
+}
+.lobby-chat-head { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--ink-soft); font-size: 9px; }
+.lobby-chat-head strong { display: inline-flex; align-items: center; gap: 5px; font-family: var(--display); font-size: 15px; color: var(--ink); }
+.lobby-chat-head .ic { width: 16px; height: 16px; }
+.lobby-chat-messages {
+  flex: 1;
+  min-height: 140px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 4px 2px 6px;
+  scrollbar-width: thin;
+  scrollbar-color: #cec2aa transparent;
+}
+.lobby-chat-messages .chat-empty { margin: auto; }
+.lobby-chat .chat-composer { flex: 0 0 auto; }
+.lobby-chat-tip { flex: 0 0 auto; text-align: center; color: var(--ink-faint); font-size: 8px; line-height: 1.4; }
 
 /* ---------- Game shell ---------- */
 .game-screen { height: 100vh; min-height: 650px; display: flex; flex-direction: column; background: #e9dfc9; overflow: hidden; }
@@ -898,6 +939,9 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   .lobby-bottom { flex-direction: column; align-items: stretch; margin-top: 18px; padding-top: 16px; }
   .lobby-actions { width: 100%; display: grid; grid-template-columns: auto 1fr; }
   .lobby-actions .primary-btn, .lobby-actions .ghost-btn { width: 100%; }
+  .lobby-body { grid-template-columns: 1fr; grid-template-areas: "seats" "bottom" "chat"; column-gap: 0; }
+  .lobby-chat { margin-top: 16px; height: 340px; min-height: 0; max-height: none; padding: 11px 10px 9px; border-radius: 16px; }
+  .lobby-chat-messages { min-height: 0; }
 
   /* Game shell */
   .game-screen {
@@ -1630,6 +1674,25 @@ body { background: #111817; }
 .seat-card.ai { background: linear-gradient(145deg, #d8c18d, #bea26b); }
 .faction-option { background: #f5e8c7; border: 2px solid #8d7650; box-shadow: 0 2px 0 rgba(61,45,22,0.2); }
 .faction-option.selected { background: var(--f-soft); border-color: #251d16; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--f-color) 65%, white), 0 2px 0 rgba(61,45,22,0.28); }
+.lobby-chat {
+  background: linear-gradient(160deg, #2b3a34, #18231f);
+  border: 2px solid #0c1210;
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 2px #6a5538, 0 4px 0 rgba(48, 36, 18, 0.3);
+}
+.lobby-chat-head { color: #b9aa89; }
+.lobby-chat-head strong { color: #f2dfae; }
+.lobby-chat-tip { color: #a99b7d; }
+.lobby-chat .chat-empty strong { color: #ead7a7; }
+.lobby-chat .chat-empty p { color: #a99b7d; }
+.lobby-chat .chat-composer input { background: #111917; border: 1px solid #5d503b; color: #f5e5bb; border-radius: 11px; box-shadow: inset 0 2px 4px rgba(0,0,0,0.36); }
+.lobby-chat .chat-composer input::placeholder { color: #847961; }
+.lobby-chat .chat-composer input:focus { border-color: #d3a64a; box-shadow: 0 0 0 3px rgba(211,166,74,0.17); }
+.lobby-chat .chat-message .chat-bubble { background: rgba(255, 250, 236, 0.92); border: 1px solid rgba(120, 88, 45, 0.4); box-shadow: none; }
+.lobby-chat .chat-message.self .chat-bubble { background: #e1f0e5; border-color: #7fa889; }
+.lobby-chat .chat-bubble p { color: #2f2418; }
+.lobby-chat .chat-meta-line b { color: #2a2017; }
+.lobby-chat .chat-meta-line small { color: #7d6a4c; }
 
 /* Game shell */
 .game-screen { background: #0e1514; color: #f0dfb4; }

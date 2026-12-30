@@ -31,7 +31,7 @@ const routes: RouteRecordRaw[] = [
     path: '/game',
     name: 'game',
     component: () => import('./pages/GamePage.vue'),
-    meta: { authBar: true, title: '奶家争霸 · 奶家世界' },
+    meta: { title: '奶家争霸 · 奶家世界' },
   },
   {
     path: '/login',

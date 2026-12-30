@@ -26,7 +26,7 @@
 - 前端按路由与功能懒加载：首页首屏不加载游戏与聊天代码，序章 `cg.css` 与视频仅在趣物页点击「观看序章」后加载，首屏不请求任何视频。
 - 聊天基于 `/api/social/events` SSE 实时推送：新消息与好友/群邀请即时刷新会话列表与未读角标；私聊消息带「已读/未读」回执，正在输入状态以 `typing` 事件定向推送给对方或群成员。
 - 后端所有 `/api/*` 接口（除 `/api/auth/*`、`/api/admin/*` 与 `/api/health`）都需要登录会话；会话为 HMAC-SHA256 签名 Cookie（`nj_session`），口令使用 scrypt 加盐哈希存储；管理后台使用完全隔离的管理员账号与 Cookie（详见「管理后台」）。
-- 房间状态持久化到 MySQL `GameRoom` 表（JSON 列 + 进程内缓存 + SSE 推送），服务重启后房间不丢失；空闲超过 12 小时的房间会被清理。会客厅使用 `User` / `FriendPair` / `FriendRequest` / `Group` / `GroupMember` / `DirectMessage` / `GroupMessage` 等关系表。
+- 房间状态以进程内内存为准，防抖写 MySQL `GameRoom` 表（JSON 列，便于服务重启恢复）；聊天记录只存内存、不写库。对局结束立即删除数据库记录，内存短暂保留供查看结算后自动销毁；全员离开、房主结束房间或闲置房间也会立刻销毁内存、SSE 连接与数据库记录。房间 SSE 推送整份状态，聊天另走轻量 `chat` 增量事件。会客厅使用 `User` / `FriendPair` / `FriendRequest` / `Group` / `GroupMember` / `DirectMessage` / `GroupMessage` 等关系表；游戏页只保留房间内聊天，不再显示会客厅与悬浮账号栏。
 
 <p>
   <img src="docs/screenshots/e2e-home-mobile.png" width="24%" alt="手机端简洁白色首页（底部四个导航）">
@@ -174,7 +174,7 @@ npm run admin -- reset-password <新密码>      # 直接带参数重置（密�
 - 四阵营差异化玩法：奶龙哺育、牛门牛角冲阵、鼠门地道与搬运、梨门三条流派研习。
 - 隐藏十二生肖手牌：开局 2 张、每回合抽 1 张、最多保留 3 张，每回合可免费打出 1 张。子鼠穿隙、丑牛镇岳、寅虎破阵、卯兔脱兔、辰龙君临、巳蛇蜕皮、午马奔袭、未羊献祭、申猴变化、酉鸡司晨、戌狗守夜、亥猪丰食各有独立效果；对手只能看到剩余手牌数量。
 - 使者系统：互不侵犯、贸易协定、正式同盟、解除同盟预告。
-- 房间内简易聊天：消息保存在房间状态中并随 `GameRoom` 持久化到 MySQL，新开一局后清空。
+- 准备阶段与对局内聊天：房间准备阶段（选阵营/等待开局）提供「备战闲谈」面板，对局内提供「聊天」页签；消息只存在房间内存（最多 80 条），准备阶段记录带入对局，新开一局清空，对局结束随房间销毁；通过 SSE `chat` 事件增量推送并局部追加，不触发数据库写入。
 - 确定性战斗、多军争抢处理、鼠门地道撤退、圣所连胜与终局计分。
 - 每回合结束后的结算报告：明确展示本回合战报、所有玩家新资源与据点变化，再由玩家进入下一回合。
 - 单人 AI 补位、手机一屏布局、事件战报、聊天局部更新与断线期间自动重连。
@@ -213,7 +213,7 @@ npm run e2e                                      # 脚本读取 .runtime/invites
 | `server/prisma/schema.prisma` | MySQL 数据模型（User / Admin / InviteToken / 房间 / 好友 / 群聊 / 消息） |
 | `web/` | Vue 3 + Vite 前端 |
 | `web/src/pages/` | HomePage / FunPage / ChatPage / MePage / GamePage / LoginPage / RegisterPage / AdminPage |
-| `web/src/components/` | TabBar（底部/侧栏导航）、AppIcon、AppAvatar、CgOverlay（序章）、AuthBar |
+| `web/src/components/` | TabBar（底部/侧栏导航）、AppIcon、AppAvatar、CgOverlay（序章） |
 | `web/src/legacy/` | 奶家争霸交互脚本 `game.js`（由 GamePage 壳组件动态 import） |
 | `web/src/stores/` | `auth.ts`（登录态）、`chat.ts`（会话快照、SSE、未读角标与正在输入） |
 | `web/src/router.ts` | 路由表、登录守卫与旧地址重定向 |
@@ -233,4 +233,4 @@ npm run e2e                                      # 脚本读取 .runtime/invites
 
 ## 原型边界
 
-房间与对局状态持久化在 MySQL，服务重启不丢房间；好友、群聊与私聊消息、已读游标同样落库，正在输入为进程内临时状态（多实例部署时需另行共享）。当前已实现账号注册（一次性邀请口令）、登录态与管理后台（`/admin`，可管理用户账户与邀请口令），暂无观战模式、排行榜与永久房间；固定地图与数值平衡适合继续试玩调整。旧版零依赖实现仍保留在仓库根部，未被新的启动链路引用。
+进行中的房间状态防抖写入 MySQL 便于重启恢复，对局结束立即删除数据库记录并广播关闭，内存保留约 3 分钟供查看结算后销毁；聊天只存内存，不落库；好友、群聊与私聊消息、已读游标同样落库，正在输入为进程内临时状态（多实例部署时需另行共享）。当前已实现账号注册（一次性邀请口令）、登录态与管理后台（`/admin`，可管理用户账户与邀请口令），暂无观战模式、排行榜与永久房间；固定地图与数值平衡适合继续试玩调整。旧版零依赖实现仍保留在仓库根部，未被新的启动链路引用。

@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#221810">
   <title>奶家争霸 · 奶家世界</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <link rel="stylesheet" href="/assets/fonts/fonts.css">
+  <link rel="stylesheet" href="/assets/fonts/fonts-game.css">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/medieval.css">
 </head>
@@ -21,6 +21,7 @@
         </a>
         <div class="header-actions">
           <a class="text-btn" href="/">← 奶家世界</a>
+          <a class="text-btn" href="/social.html">会客厅</a>
           <button class="text-btn" data-action="open-rules"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-open-book"></use></svg> 玩法说明</button>
           <span class="online-dot"><i></i> 联机服务在线</span>
         </div>
@@ -33,7 +34,7 @@
           <p class="hero-lead">前三个回合经营、结盟、布阵；战争解禁后，每一道盟约都可能改写王座归属。选择你的阵营，用自己的方式拿下圣所。</p>
 
           <div class="hero-visual-card">
-            <img class="hero-visual-img" src="/assets/art/venice-1500.jpg" alt="1500 年《威尼斯鸟瞰图》木刻版画，海湾与城邦的古老地图">
+            <img class="hero-visual-img" src="/assets/art/venice-1500.webp" alt="1500 年《威尼斯鸟瞰图》木刻版画，海湾与城邦的古老地图">
             <div class="hero-visual-shade"></div>
             <div class="hero-visual-label"><span>四门远征图</span><small>木刻古地图 · 威尼斯 1500</small></div>
             <div class="faction-showcase" id="factionShowcase" aria-label="四大阵营"></div>
@@ -87,7 +88,7 @@
     <section id="lobbyScreen" class="screen lobby-screen hidden">
       <header class="lobby-header">
         <button class="brand brand-button" data-action="leave-room"><span class="brand-mark"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-dragon-head"></use></svg></span><span class="brand-copy"><strong>奶家争霸</strong><small>房间大厅</small></span></button>
-        <div class="header-actions"><a class="text-btn" href="/">奶家世界</a><button class="text-btn" data-action="leave-room">← 返回首页</button></div>
+        <div class="header-actions"><a class="text-btn" href="/">奶家世界</a><a class="text-btn" href="/social.html">会客厅</a><button class="text-btn" data-action="leave-room">← 返回首页</button></div>
       </header>
       <main class="lobby-main" id="lobbyMain"></main>
     </section>
@@ -149,6 +150,7 @@
   <div id="modalRoot"></div>
   <div id="toastRoot" class="toast-root" aria-live="polite"></div>
 
+  <script src="/auth-bar.js" defer></script>
   <script type="module" src="/app.js"></script>
 </body>
 </html>

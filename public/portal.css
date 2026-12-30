@@ -102,6 +102,11 @@ button { font-family: inherit; }
   background: rgba(26, 17, 10, 0.55);
 }
 .portal-btn.secondary:hover { border-color: #e0bd73; background: rgba(56, 38, 20, 0.72); }
+.portal-btn.ghost {
+  color: #d8bd8a; border: 1px dashed rgba(184, 147, 76, 0.45);
+  background: transparent;
+}
+.portal-btn.ghost:hover { color: #f2dfae; border-color: #e0bd73; background: rgba(56, 38, 20, 0.4); }
 .portal-stats {
   display: flex; flex-wrap: wrap; gap: 14px 30px; margin: 28px 0 0; padding-top: 16px;
   border-top: 1px solid rgba(196, 158, 90, 0.22);

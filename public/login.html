@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#140d07">
+  <meta name="robots" content="noindex, nofollow">
+  <title>领主登录 · 奶家世界</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/assets/fonts/fonts-auth.css">
+  <link rel="stylesheet" href="/auth.css">
+</head>
+<body data-auth-page="login">
+  <main class="auth-wrap">
+    <a class="auth-brand" href="/" aria-label="奶家世界">
+      <span class="auth-seal">奶</span>
+      <span class="auth-brand-copy"><strong>奶家世界</strong><small>NAIJIA WORLD</small></span>
+    </a>
+
+    <section class="auth-card">
+      <p class="auth-kicker">古卷启封 · 名册核验</p>
+      <h1>凭名册入席</h1>
+      <p class="auth-lead">只有登记在册的领主才能进入奶家世界。请用领主名与登录口令入席。</p>
+
+      <form id="authForm" novalidate autocomplete="on">
+        <div class="auth-field">
+          <label for="loginUsername">领主名</label>
+          <input class="auth-input" id="loginUsername" name="username" type="text" maxlength="16" autocomplete="username" placeholder="你登记时的领主名" required>
+        </div>
+        <div class="auth-field">
+          <label for="loginPassword">登录口令</label>
+          <input class="auth-input" id="loginPassword" name="password" type="password" maxlength="72" autocomplete="current-password" placeholder="你的登录口令" required>
+        </div>
+
+        <p class="auth-error" id="authError" role="alert" aria-live="polite"></p>
+        <button class="auth-submit" id="authSubmit" type="submit">登录入席</button>
+      </form>
+
+      <p class="auth-switch">还没有名册？<a id="authSwitchLink" href="/register.html">凭邀请口令登记</a></p>
+    </section>
+
+    <p class="auth-foot">仅限受邀领主小范围使用 · 非公开站点</p>
+  </main>
+  <script src="/auth.js" defer></script>
+</body>
+</html>

@@ -9,14 +9,28 @@ import {
   generateAllAIOrders, createProposal, respondToProposal, resolveAIProposal,
   dissolveAlliance, validateOrders, addLog,
 } from './src/engine.mjs';
+import { createAuth } from './src/auth.mjs';
+import { createSocial } from './src/social.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const PORT = Number(process.env.PORT || 4173);
 const HOST = process.env.HOST || '0.0.0.0';
+const auth = createAuth({ dataDir: DATA_DIR });
+
+const socialStreams = new Map();
+const social = createSocial({
+  dataDir: DATA_DIR,
+  resolveUser: (id) => auth.getUser(id),
+  onChange: () => broadcastSocial(),
+});
+try { social.ensureUsers(auth.listUsers()); } catch { /* 社交资料初始化失败不应阻止启动 */ }
 
 const rooms = new Map();
 const streams = new Map();
+const authAttempts = new Map();
+const PUBLIC_PATHS = new Set(['/login.html', '/register.html', '/auth.css', '/auth.js', '/favicon.svg']);
 const AI_NAMES = {
   dragon: '团子', bull: '铁角', rat: '灰尾', pear: '青枝',
 };
@@ -38,6 +52,7 @@ const MIME = {
   '.webm': 'video/webm',
   '.mp3': 'audio/mpeg',
   '.woff2': 'font/woff2',
+  '.webp': 'image/webp',
   '.ttf': 'font/ttf',
 };
 
@@ -120,22 +135,90 @@ function broadcast(room) {
   }
 }
 
-function json(res, status, payload) {
+function json(res, status, payload, headers = {}) {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
     'Content-Type': MIME['.json'],
     'Cache-Control': 'no-store',
     'Content-Length': Buffer.byteLength(body),
+    ...headers,
   });
   res.end(body);
 }
 
-async function readJson(req) {
+function isSecureRequest(req) {
+  return req.headers['x-forwarded-proto'] === 'https' || Boolean(req.socket.encrypted);
+}
+
+function isPublicPath(pathname) {
+  return PUBLIC_PATHS.has(pathname) || pathname.startsWith('/assets/fonts/');
+}
+
+function tooManyAuthAttempts(req, bucket, limit, windowMs) {
+  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  const key = `${bucket}:${forwarded || req.socket.remoteAddress || 'unknown'}`;
+  const now = Date.now();
+  const entry = authAttempts.get(key);
+  if (!entry || entry.resetAt <= now) {
+    authAttempts.set(key, { count: 1, resetAt: now + windowMs });
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > limit;
+}
+
+async function handleAuthRoute(req, res, url) {
+  const route = url.pathname.slice('/api/auth/'.length);
+  const cookieOpts = { secure: isSecureRequest(req) };
+
+  if (route === 'me' && req.method === 'GET') {
+    const user = auth.getUserFromRequest(req);
+    if (!user) return json(res, 401, { error: '尚未登录。' });
+    return json(res, 200, { user: { id: user.id, username: user.username } });
+  }
+
+  if (route === 'register' && req.method === 'POST') {
+    if (tooManyAuthAttempts(req, 'register', 20, 10 * 60 * 1000)) {
+      return json(res, 429, { error: '尝试次数过多，请稍后再试。' });
+    }
+    try {
+      const body = await readJson(req);
+      const result = auth.register(body);
+      if (!result.ok) return json(res, result.status || 400, { error: result.error });
+      try { social.ensureUsers([result.user]); } catch { /* 不影响注册 */ }
+      return json(res, 201, { user: result.user }, { 'Set-Cookie': auth.buildCookie(result.token, cookieOpts) });
+    } catch (error) {
+      return json(res, 400, { error: error.message || '注册失败。' });
+    }
+  }
+
+  if (route === 'login' && req.method === 'POST') {
+    if (tooManyAuthAttempts(req, 'login', 60, 10 * 60 * 1000)) {
+      return json(res, 429, { error: '尝试次数过多，请稍后再试。' });
+    }
+    try {
+      const body = await readJson(req);
+      const result = auth.login(body);
+      if (!result.ok) return json(res, result.status || 401, { error: result.error });
+      return json(res, 200, { user: result.user }, { 'Set-Cookie': auth.buildCookie(result.token, cookieOpts) });
+    } catch (error) {
+      return json(res, 400, { error: error.message || '登录失败。' });
+    }
+  }
+
+  if (route === 'logout' && req.method === 'POST') {
+    return json(res, 200, { ok: true }, { 'Set-Cookie': auth.clearCookie(cookieOpts) });
+  }
+
+  return json(res, 404, { error: '接口不存在。' });
+}
+
+async function readJson(req, maxBytes = 64 * 1024) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 64 * 1024) throw new Error('请求内容过大。');
+    if (size > maxBytes) throw new Error('请求内容过大。');
     chunks.push(chunk);
   }
   if (!chunks.length) return {};
@@ -417,6 +500,294 @@ function apiRoute(req, res, url) {
   });
 }
 
+// ========== 会客厅：个人资料 / 好友 / 私聊 / 群聊 ==========
+const AVATAR_DIR = path.join(DATA_DIR, 'avatars');
+const AVATAR_URL_RE = /^\/api\/social\/avatars\/([a-z0-9-]{4,80})\.(jpg|png|webp)$/;
+
+function socialError(status, message) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
+function saveAvatarFile(dataUrl, prefix) {
+  const match = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=\s]+)$/.exec(String(dataUrl || ''));
+  if (!match) throw socialError(400, '头像图片格式不支持，请换一张 JPG / PNG / WebP 图片。');
+  const buffer = Buffer.from(match[2], 'base64');
+  if (!buffer.length) throw socialError(400, '头像图片为空，请重新选择。');
+  if (buffer.length > 400 * 1024) throw socialError(400, '头像图片太大了，请换一张小一点的。');
+  const kind = match[1];
+  const magicOk =
+    (kind === 'jpeg' && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) ||
+    (kind === 'png' && buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) ||
+    (kind === 'webp' && buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP');
+  if (!magicOk) throw socialError(400, '头像图片内容无法识别，请重新选择。');
+  const ext = kind === 'jpeg' ? 'jpg' : kind;
+  fs.mkdirSync(AVATAR_DIR, { recursive: true });
+  const name = `${prefix}-${crypto.randomBytes(8).toString('hex')}.${ext}`;
+  const filePath = path.join(AVATAR_DIR, name);
+  const tmp = `${filePath}.tmp`;
+  fs.writeFileSync(tmp, buffer, { mode: 0o644 });
+  fs.renameSync(tmp, filePath);
+  return `/api/social/avatars/${name}`;
+}
+
+function removeAvatarFile(url) {
+  const match = AVATAR_URL_RE.exec(String(url || ''));
+  if (!match) return;
+  try { fs.unlinkSync(path.join(AVATAR_DIR, `${match[1]}.${match[2]}`)); } catch { /* ignore */ }
+}
+
+function serveAvatar(res, name) {
+  const clean = String(name || '');
+  if (!/^[a-z0-9-]{4,80}\.(jpg|png|webp)$/.test(clean)) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('头像不存在');
+    return;
+  }
+  fs.readFile(path.join(AVATAR_DIR, clean), (error, data) => {
+    if (error) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end('头像不存在');
+      return;
+    }
+    const ext = path.extname(clean).toLowerCase();
+    res.writeHead(200, {
+      'Content-Type': MIME[ext] || 'application/octet-stream',
+      'Cache-Control': 'private, max-age=86400',
+      'Content-Length': data.length,
+    });
+    res.end(data);
+  });
+}
+
+function broadcastSocial() {
+  for (const clients of socialStreams.values()) {
+    for (const client of clients) sendEvent(client, 'update', { at: Date.now() });
+  }
+}
+
+async function handleSocialRoute(req, res, url, user) {
+  const rest = url.pathname.slice('/api/social/'.length);
+  try {
+    if (req.method === 'GET' && rest === 'events') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      res.write(': connected\n\n');
+      let clients = socialStreams.get(user.id);
+      if (!clients) { clients = new Set(); socialStreams.set(user.id, clients); }
+      clients.add(res);
+      sendEvent(res, 'update', { at: Date.now() });
+      req.on('close', () => {
+        const current = socialStreams.get(user.id);
+        if (!current) return;
+        current.delete(res);
+        if (current.size === 0) socialStreams.delete(user.id);
+      });
+      return;
+    }
+    if (req.method === 'GET' && rest === 'snapshot') {
+      json(res, 200, social.snapshot(user.id));
+      return;
+    }
+    if (req.method === 'GET' && rest === 'messages') {
+      const result = social.messages(user.id, {
+        withId: url.searchParams.get('with') || '',
+        groupId: url.searchParams.get('group') || '',
+      });
+      json(res, 200, result);
+      return;
+    }
+    if (req.method === 'GET' && rest.startsWith('avatars/')) {
+      serveAvatar(res, decodeURIComponent(rest.slice('avatars/'.length)));
+      return;
+    }
+    if (req.method !== 'POST') {
+      json(res, 405, { error: '不支持的请求方式。' });
+      return;
+    }
+    const body = await readJson(req, 1024 * 1024);
+    let result = { ok: true };
+    switch (rest) {
+      case 'profile': {
+        const oldAvatar = social.getProfile(user.id).avatar || '';
+        const patch = {};
+        if (body.signature !== undefined) patch.signature = body.signature;
+        let uploaded = '';
+        if (body.avatarData) { uploaded = saveAvatarFile(body.avatarData, 'u'); patch.avatar = uploaded; }
+        else if (body.avatar === '') patch.avatar = '';
+        try {
+          result = social.setProfile(user.id, patch);
+        } catch (error) {
+          if (uploaded) removeAvatarFile(uploaded);
+          throw error;
+        }
+        if (oldAvatar && oldAvatar !== result.avatar) removeAvatarFile(oldAvatar);
+        break;
+      }
+      case 'friends/request':
+        result = social.requestFriend(user.id, body.code, body.note);
+        break;
+      case 'friends/respond':
+        result = social.respondFriendRequest(user.id, String(body.id || ''), Boolean(body.accept));
+        break;
+      case 'friends/remove':
+        result = social.removeFriend(user.id, String(body.id || ''));
+        break;
+      case 'groups/create': {
+        if (!String(body.name ?? '').trim()) throw socialError(400, '请填写群聊名称（1–20 字）。');
+        let uploaded = '';
+        if (body.avatarData) uploaded = saveAvatarFile(body.avatarData, 'g');
+        try {
+          result = social.createGroup(user.id, { name: body.name, intro: body.intro, avatar: uploaded || body.avatar });
+        } catch (error) {
+          if (uploaded) removeAvatarFile(uploaded);
+          throw error;
+        }
+        break;
+      }
+      case 'groups/update': {
+        const groupId = String(body.id || '');
+        const oldAvatar = social.snapshot(user.id).groups.find((g) => g.id === groupId)?.avatar || '';
+        const patch = {};
+        if (body.name !== undefined) patch.name = body.name;
+        if (body.intro !== undefined) patch.intro = body.intro;
+        if (body.joinOpen !== undefined) patch.joinOpen = body.joinOpen;
+        if (body.avatar !== undefined) patch.avatar = body.avatar;
+        let uploaded = '';
+        if (body.avatarData) { uploaded = saveAvatarFile(body.avatarData, 'g'); patch.avatar = uploaded; }
+        try {
+          result = social.updateGroup(user.id, groupId, patch);
+        } catch (error) {
+          if (uploaded) removeAvatarFile(uploaded);
+          throw error;
+        }
+        if (uploaded && oldAvatar && oldAvatar !== uploaded) removeAvatarFile(oldAvatar);
+        break;
+      }
+      case 'groups/invite':
+        result = social.inviteToGroup(user.id, String(body.id || ''), String(body.userId || ''));
+        break;
+      case 'groups/invite-respond':
+        result = social.respondGroupInvite(user.id, String(body.id || ''), Boolean(body.accept));
+        break;
+      case 'groups/join':
+        result = social.joinGroupByCode(user.id, body.code);
+        break;
+      case 'groups/leave':
+        result = social.leaveGroup(user.id, String(body.id || ''));
+        break;
+      case 'groups/kick':
+        result = social.kickMember(user.id, String(body.id || ''), String(body.userId || ''));
+        break;
+      case 'groups/mute':
+        result = social.muteMember(user.id, String(body.id || ''), String(body.userId || ''), Boolean(body.muted));
+        break;
+      case 'groups/admin':
+        result = social.setAdmin(user.id, String(body.id || ''), String(body.userId || ''), Boolean(body.admin));
+        break;
+      case 'groups/dissolve':
+        result = social.dissolveGroup(user.id, String(body.id || ''));
+        break;
+      case 'message': {
+        if (body.groupId) result = social.sendGroup(user.id, String(body.groupId), body.text);
+        else result = social.sendDirect(user.id, String(body.to || ''), body.text);
+        break;
+      }
+      default:
+        json(res, 404, { error: '接口不存在。' });
+        return;
+    }
+    json(res, 200, result);
+  } catch (error) {
+    if (res.headersSent) return;
+    json(res, error.status || 400, { error: error.message || '操作失败，请稍后重试。' });
+  }
+}
+
+// ---------- 静态资源：预压缩缓存、ETag 协商、长期缓存与版本化 ----------
+const textCache = new Map(); // key: filePath -> { mtimeMs, size, hash, raw, br, gzip }
+const htmlCache = new Map(); // key: filePath -> { mtimeMs, size, etag, raw, br, gzip }
+const META_CACHE = new Map();
+
+function fileHash(filePath, stat) {
+  let meta = META_CACHE.get(filePath);
+  if (meta && meta.mtimeMs === stat.mtimeMs && meta.size === stat.size) return meta.hash;
+  let hash = '';
+  try { hash = crypto.createHash('sha1').update(fs.readFileSync(filePath)).digest('hex').slice(0, 10); } catch { /* ignore */ }
+  META_CACHE.set(filePath, { mtimeMs: stat.mtimeMs, size: stat.size, hash });
+  return hash;
+}
+
+function pickEncoding(req) {
+  const accept = String(req.headers['accept-encoding'] || '');
+  if (/\bbr\b/.test(accept)) return 'br';
+  if (/\bgzip\b/.test(accept)) return 'gzip';
+  return '';
+}
+
+function compressBody(buf) {
+  const out = { raw: buf };
+  if (buf.length >= 512) {
+    out.br = zlib.brotliCompressSync(buf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9 } });
+    out.gzip = zlib.gzipSync(buf, { level: 9 });
+  }
+  return out;
+}
+
+function loadTextAsset(filePath, stat) {
+  let entry = textCache.get(filePath);
+  if (entry && entry.mtimeMs === stat.mtimeMs && entry.size === stat.size) return entry;
+  const raw = fs.readFileSync(filePath);
+  entry = { mtimeMs: stat.mtimeMs, size: stat.size, hash: crypto.createHash('sha1').update(raw).digest('hex').slice(0, 10), ...compressBody(raw) };
+  textCache.set(filePath, entry);
+  return entry;
+}
+
+function versionHtml(filePath, stat) {
+  let entry = htmlCache.get(filePath);
+  if (entry && entry.mtimeMs === stat.mtimeMs && entry.size === stat.size) return entry;
+  const source = fs.readFileSync(filePath, 'utf8');
+  const body = source.replace(/\b(href|src)="(\/[^"?#]+\.(?:css|js))"/g, (match, attr, assetPath) => {
+    const target = path.resolve(PUBLIC_DIR, `.${assetPath}`);
+    if (!target.startsWith(PUBLIC_DIR + path.sep)) return match;
+    try {
+      const assetStat = fs.statSync(target);
+      if (!assetStat.isFile()) return match;
+      return `${attr}="${assetPath}?v=${fileHash(target, assetStat)}"`;
+    } catch { return match; }
+  });
+  const buf = Buffer.from(body);
+  entry = {
+    mtimeMs: stat.mtimeMs,
+    size: stat.size,
+    etag: `"${crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16)}"`,
+    ...compressBody(buf),
+  };
+  htmlCache.set(filePath, entry);
+  return entry;
+}
+
+function etagMatches(req, etag) {
+  const header = req.headers['if-none-match'];
+  if (!header) return false;
+  if (header.trim() === '*') return true;
+  return header.split(',').some((part) => part.trim().replace(/^W\//, '') === etag.replace(/^W\//, ''));
+}
+
+function sendNotModified(req, res, etag, cacheControl, vary) {
+  res.writeHead(304, {
+    ETag: etag,
+    'Cache-Control': cacheControl,
+    ...(vary ? { Vary: 'Accept-Encoding' } : {}),
+  });
+  res.end();
+}
+
 function serveStatic(req, res, url) {
   let pathname;
   try {
@@ -435,76 +806,160 @@ function serveStatic(req, res, url) {
       res.end('页面不存在');
       return;
     }
-    const ext = path.extname(filePath).toLowerCase();
-    const size = stat.size;
-    const cacheable = ['.mp4', '.webm', '.jpg', '.jpeg', '.png', '.svg', '.woff2', '.ttf', '.ico'].includes(ext);
-    const compressible = COMPRESSIBLE.has(ext);
-    const headers = {
-      'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Accept-Ranges': 'bytes',
-      'Cache-Control': cacheable ? 'public, max-age=86400' : 'no-cache',
-      ...(compressible ? { Vary: 'Accept-Encoding' } : {}),
-    };
-    const rangeHeader = req.headers.range;
-    const gzipOk = compressible && !rangeHeader && req.method === 'GET' && /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
-    if (gzipOk) {
-      res.writeHead(200, { ...headers, 'Content-Encoding': 'gzip' });
-      const zip = zlib.createGzip({ level: 6 });
-      const stream = fs.createReadStream(filePath);
-      stream.on('error', () => { try { res.destroy(); } catch { /* ignore */ } });
-      zip.on('error', () => { try { res.destroy(); } catch { /* ignore */ } });
-      stream.pipe(zip).pipe(res);
-      return;
-    }
-    if (rangeHeader) {
-      const match = /^bytes=(\d*)-(\d*)$/.exec(String(rangeHeader).trim());
-      let start = NaN;
-      let end = NaN;
-      if (match) {
-        if (match[1] === '' && match[2] !== '') {
-          const suffix = Number(match[2]);
-          if (Number.isInteger(suffix) && suffix > 0) {
-            start = Math.max(0, size - suffix);
-            end = size - 1;
-          }
-        } else if (match[1] !== '') {
-          start = Number(match[1]);
-          end = match[2] === '' ? size - 1 : Math.min(Number(match[2]), size - 1);
+    try {
+      const ext = path.extname(filePath).toLowerCase();
+      const size = stat.size;
+      const isHtml = ext === '.html';
+      const compressible = COMPRESSIBLE.has(ext) && size < 1024 * 1024;
+      const cacheable = ['.mp4', '.webm', '.jpg', '.jpeg', '.png', '.svg', '.woff2', '.ttf', '.ico'].includes(ext);
+      const versionParam = url.searchParams.get('v');
+
+      // ---- HTML：注入资源版本号 + 压缩缓存 ----
+      if (isHtml) {
+        const built = versionHtml(filePath, stat);
+        const cacheControl = 'no-cache';
+        const headers = { 'Content-Type': MIME[ext], 'Cache-Control': cacheControl, Vary: 'Accept-Encoding', ETag: built.etag };
+        if (etagMatches(req, built.etag)) return sendNotModified(req, res, built.etag, cacheControl, true);
+        if (req.method === 'HEAD') {
+          res.writeHead(200, { ...headers, 'Content-Length': built.raw.length });
+          return res.end();
         }
+        const enc = pickEncoding(req);
+        const bodyBuf = enc && built[enc] ? built[enc] : built.raw;
+        res.writeHead(200, { ...headers, ...(enc && built[enc] ? { 'Content-Encoding': enc } : {}), 'Content-Length': bodyBuf.length });
+        return res.end(bodyBuf);
       }
-      if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || start > end || start >= size) {
-        res.writeHead(416, { ...headers, 'Content-Range': `bytes */${size}` });
-        res.end();
+
+      // ---- 可压缩文本资源：Brotli / Gzip 预压缩 + 内容哈希缓存 ----
+      if (compressible && !req.headers.range) {
+        const entry = loadTextAsset(filePath, stat);
+        const versioned = versionParam && versionParam === entry.hash;
+        const isFontOrArt = false;
+        const cacheControl = versioned ? 'public, max-age=31536000, immutable'
+          : (['.css', '.js', '.mjs'].includes(ext) ? 'public, max-age=0, must-revalidate' : 'public, max-age=3600');
+        const etag = `"${entry.hash}"`;
+        const headers = { 'Content-Type': MIME[ext], 'Cache-Control': cacheControl, Vary: 'Accept-Encoding', ETag: etag, 'Last-Modified': stat.mtime.toUTCString() };
+        if (etagMatches(req, etag)) return sendNotModified(req, res, etag, cacheControl, true);
+        const enc = pickEncoding(req);
+        const bodyBuf = enc && entry[enc] ? entry[enc] : entry.raw;
+        res.writeHead(200, { ...headers, ...(enc && entry[enc] ? { 'Content-Encoding': enc } : {}), 'Content-Length': bodyBuf.length });
+        if (req.method === 'HEAD') return res.end();
+        return res.end(bodyBuf);
+      }
+
+      // ---- 二进制/大文件：ETag + 长期缓存 + Range 流式传输 ----
+      const etag = `W/"${size.toString(16)}-${Math.round(stat.mtimeMs).toString(16)}"`;
+      let cacheControl = 'public, max-age=86400';
+      if (ext === '.woff2' || ext === '.ttf') cacheControl = 'public, max-age=31536000, immutable';
+      else if (pathname.startsWith('/assets/video/')) cacheControl = 'public, max-age=2592000';
+      else if (pathname.startsWith('/assets/art/')) cacheControl = 'public, max-age=2592000';
+      else if (cacheable) cacheControl = 'public, max-age=604800';
+      const vary = compressible ? 'Accept-Encoding' : '';
+      const headers = {
+        'Content-Type': MIME[ext] || 'application/octet-stream',
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': cacheControl,
+        ETag: etag,
+        'Last-Modified': stat.mtime.toUTCString(),
+        ...(vary ? { Vary: vary } : {}),
+      };
+      if (!req.headers.range && etagMatches(req, etag)) return sendNotModified(req, res, etag, cacheControl, vary);
+
+      const rangeHeader = req.headers.range;
+      if (rangeHeader) {
+        const match = /^bytes=(\d*)-(\d*)$/.exec(String(rangeHeader).trim());
+        let start = NaN;
+        let end = NaN;
+        if (match) {
+          if (match[1] === '' && match[2] !== '') {
+            const suffix = Number(match[2]);
+            if (Number.isInteger(suffix) && suffix > 0) {
+              start = Math.max(0, size - suffix);
+              end = size - 1;
+            }
+          } else if (match[1] !== '') {
+            start = Number(match[1]);
+            end = match[2] === '' ? size - 1 : Math.min(Number(match[2]), size - 1);
+          }
+        }
+        if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || start > end || start >= size) {
+          res.writeHead(416, { ...headers, 'Content-Range': `bytes */${size}` });
+          res.end();
+          return;
+        }
+        res.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
+        if (req.method === 'HEAD') { res.end(); return; }
+        const stream = fs.createReadStream(filePath, { start, end });
+        stream.on('error', () => { try { res.destroy(); } catch { /* ignore */ } });
+        stream.pipe(res);
         return;
       }
-      res.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
+      res.writeHead(200, { ...headers, 'Content-Length': size });
       if (req.method === 'HEAD') { res.end(); return; }
-      const stream = fs.createReadStream(filePath, { start, end });
+      const stream = fs.createReadStream(filePath);
       stream.on('error', () => { try { res.destroy(); } catch { /* ignore */ } });
       stream.pipe(res);
-      return;
+    } catch (error) {
+      if (res.headersSent) { try { res.destroy(); } catch { /* ignore */ } return; }
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('读取资源失败');
     }
-    res.writeHead(200, { ...headers, 'Content-Length': size });
-    if (req.method === 'HEAD') { res.end(); return; }
-    const stream = fs.createReadStream(filePath);
-    stream.on('error', () => { try { res.destroy(); } catch { /* ignore */ } });
-    stream.pipe(res);
   });
+}
+
+function warmStaticCache() {
+  const targets = ['index.html', 'game.html', 'social.html', 'login.html', 'register.html', 'portal.css', 'portal.js', 'cg.css',
+    'styles.css', 'medieval.css', 'app.js', 'social.css', 'social.js', 'auth.css', 'auth.js', 'auth-bar.js',
+    'assets/fonts/fonts-portal.css', 'assets/fonts/fonts-game.css', 'assets/fonts/fonts-social.css', 'assets/fonts/fonts-auth.css',
+    'assets/icons.svg', 'assets/portal-icons.svg'];
+  for (const rel of targets) {
+    try {
+      const fp = path.join(PUBLIC_DIR, rel);
+      const stat = fs.statSync(fp);
+      if (rel.endsWith('.html')) versionHtml(fp, stat);
+      else if (COMPRESSIBLE.has(path.extname(fp).toLowerCase())) loadTextAsset(fp, stat);
+    } catch { /* ignore */ }
+  }
 }
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   if (url.pathname === '/api/health') {
-    json(res, 200, { ok: true, rooms: rooms.size, now: Date.now() });
+    json(res, 200, { ok: true, now: Date.now() });
     return;
   }
+  if (url.pathname.startsWith('/api/auth/')) {
+    await handleAuthRoute(req, res, url);
+    return;
+  }
+  const user = auth.getUserFromRequest(req);
   if (url.pathname.startsWith('/api/')) {
+    if (!user) {
+      json(res, 401, { error: '请先注册并登录。' });
+      return;
+    }
+    if (url.pathname.startsWith('/api/social/')) {
+      await handleSocialRoute(req, res, url, user);
+      return;
+    }
     const handled = apiRoute(req, res, url);
     if (!handled) json(res, 404, { error: '接口不存在。' });
     return;
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405); res.end('Method Not Allowed'); return;
+  }
+  if (!isPublicPath(url.pathname) && !user) {
+    const isPage = !path.extname(url.pathname) || url.pathname.endsWith('.html');
+    if (isPage) {
+      const next = encodeURIComponent(url.pathname + url.search);
+      res.writeHead(302, { Location: `/login.html?next=${next}`, 'Cache-Control': 'no-store' });
+      res.end();
+      return;
+    }
+    res.writeHead(401, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end('请先注册并登录。');
+    return;
   }
   serveStatic(req, res, url);
 });
@@ -515,10 +970,23 @@ setInterval(() => {
       try { res.write(': ping\n\n'); } catch { /* closed */ }
     }
   }
+  for (const clients of socialStreams.values()) {
+    for (const res of clients) {
+      try { res.write(': ping\n\n'); } catch { /* closed */ }
+    }
+  }
+  const now = Date.now();
+  for (const [key, entry] of authAttempts.entries()) {
+    if (entry.resetAt <= now) authAttempts.delete(key);
+  }
   cleanOldRooms();
 }, 20000).unref();
 
+setImmediate(() => { try { warmStaticCache(); } catch { /* 预热失败不影响启动 */ } });
+
 server.listen(PORT, HOST, () => {
   console.log(`奶家世界已启动: http://localhost:${PORT}`);
+  console.log(`一次性邀请口令库: ${auth.inviteFile}（用 scripts/invite.mjs 生成/查看/收回）`);
+  console.log(`会客厅数据: ${social.file}`);
   console.log('按 Ctrl+C 停止服务');
 });

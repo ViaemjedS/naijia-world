@@ -1,17 +1,31 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 
-// ---------- Opening CG ----------
+// ---------- Opening CG（按需加载：未点击前不下载视频与样式） ----------
 const CG_VIDEOS = [
   { file: 'kling_20261229_作品__0_2秒_开场立势_4717_0.mp4', chapter: '序章 · 立势', title: '四门并起', subtitle: '王座空悬，四门各立旗号 · 古卷自此启封' },
   { file: 'kling_20261229_作品_开始梨_鼠_牛_奶龙_4668_0.mp4', chapter: '序章 · 聚首', title: '四门聚首', subtitle: '梨、鼠、牛、奶龙各怀雄心 · 共同入席' },
 ];
 
-function initCgOverlay() {
+let cgCssPromise = null;
+function loadCgCss() {
+  if (cgCssPromise) return cgCssPromise;
+  cgCssPromise = new Promise((resolve) => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = '/cg.css';
+    link.onload = resolve;
+    link.onerror = resolve;
+    document.head.appendChild(link);
+  });
+  return cgCssPromise;
+}
+
+function setupCg() {
   const overlay = $('#cgOverlay');
   const video = $('#cgVideo');
   const screen = $('#cgScreen');
-  if (!overlay || !video || !screen) return;
-  let closed = false;
+  if (!overlay || !video || !screen) return null;
+  let closed = true;
   let fallbackTried = false;
   const soundBtn = $('#cgSoundBtn');
   const soundLabel = $('#cgSoundLabel');
@@ -51,6 +65,7 @@ function initCgOverlay() {
     try { video.pause(); } catch { /* ignore */ }
     setTimeout(() => {
       overlay.classList.add('hidden');
+      overlay.classList.remove('is-leaving');
       document.body.classList.remove('cg-open');
       try { video.removeAttribute('src'); video.load(); } catch { /* ignore */ }
     }, 480);
@@ -60,14 +75,14 @@ function initCgOverlay() {
     if (title) title.textContent = item.title;
     if (sub) sub.textContent = item.subtitle;
   };
-  const pick = Math.floor(Math.random() * CG_VIDEOS.length);
-  const entry = CG_VIDEOS[pick];
-  overlay.dataset.videoIndex = String(pick);
-  overlay.dataset.videoFile = entry.file;
-  setContent(entry);
-  overlay.classList.remove('hidden');
-  document.body.classList.add('cg-open');
-
+  const loadEntry = (index) => {
+    const item = CG_VIDEOS[index];
+    overlay.dataset.videoIndex = String(index);
+    overlay.dataset.videoFile = item.file;
+    setContent(item);
+    video.src = `/assets/video/${encodeURIComponent(item.file)}`;
+    video.load();
+  };
   const tryPlay = async () => {
     try {
       await video.play();
@@ -81,14 +96,6 @@ function initCgOverlay() {
         showTapPlay();
       }
     }
-  };
-  const loadEntry = (index) => {
-    const item = CG_VIDEOS[index];
-    overlay.dataset.videoIndex = String(index);
-    overlay.dataset.videoFile = item.file;
-    setContent(item);
-    video.src = `/assets/video/${encodeURIComponent(item.file)}`;
-    video.load();
   };
 
   video.addEventListener('loadedmetadata', fitScreen);
@@ -107,7 +114,8 @@ function initCgOverlay() {
     if (closed) return;
     if (!fallbackTried) {
       fallbackTried = true;
-      loadEntry((pick + 1) % CG_VIDEOS.length);
+      const current = Number(overlay.dataset.videoIndex || 0);
+      loadEntry((current + 1) % CG_VIDEOS.length);
       tryPlay();
       return;
     }
@@ -142,16 +150,52 @@ function initCgOverlay() {
     }
   });
 
-  overlay.dataset.ready = '1';
-  loadEntry(pick);
-  syncSoundUI();
-  fitScreen();
-  tryPlay();
+  const open = () => {
+    if (!closed) return;
+    closed = false;
+    fallbackTried = false;
+    overlay.dataset.ready = '1';
+    overlay.classList.remove('hidden', 'is-leaving', 'is-playing');
+    document.body.classList.add('cg-open');
+    if (progress) progress.style.width = '0%';
+    loading?.classList.remove('hidden');
+    tapPlay?.classList.add('hidden');
+    const pick = Math.floor(Math.random() * CG_VIDEOS.length);
+    loadEntry(pick);
+    syncSoundUI();
+    fitScreen();
+    tryPlay();
+  };
+  return { open };
 }
 
 const initialRoom = new URLSearchParams(location.search).get('room');
 if (initialRoom) {
   location.replace(`/game.html${location.search}${location.hash}`);
 } else {
-  initCgOverlay();
+  const openBtn = $('#cgOpenBtn');
+  let controller = null;
+  let opening = false;
+  const openCg = async () => {
+    if (opening) return;
+    opening = true;
+    try {
+      if (!controller) {
+        await loadCgCss();
+        controller = setupCg();
+      }
+      controller?.open();
+    } finally {
+      opening = false;
+    }
+  };
+  if (openBtn) {
+    openBtn.addEventListener('click', openCg);
+    // 鼠标悬停/聚焦时只预取 8KB 样式，不加载视频
+    const warm = () => { loadCgCss(); };
+    openBtn.addEventListener('pointerenter', warm, { once: true });
+    openBtn.addEventListener('focus', warm, { once: true });
+    openBtn.addEventListener('touchstart', warm, { once: true, passive: true });
+  }
+  window.__openPortalCg = openCg;
 }

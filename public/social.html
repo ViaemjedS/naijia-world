@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#140d07">
+  <meta name="robots" content="noindex, nofollow">
+  <title>会客厅 · 奶家世界</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/assets/fonts/fonts-social.css">
+  <link rel="stylesheet" href="/social.css">
+</head>
+<body class="social-body">
+  <header class="sc-top">
+    <a class="sc-brand" href="/" aria-label="返回奶家世界门户">
+      <span class="sc-seal" aria-hidden="true">奶</span>
+      <span class="sc-brand-copy"><strong>会客厅</strong><small>NAIJIA SALON</small></span>
+    </a>
+    <nav class="sc-topnav" aria-label="站点导航">
+      <a href="/">门户</a>
+      <a href="/game.html">游戏厅</a>
+      <button type="button" id="logoutBtn" class="sc-linkish">退出</button>
+    </nav>
+  </header>
+
+  <main class="sc-shell">
+    <aside class="sc-side" aria-label="会客厅导航">
+      <button type="button" class="sc-me" id="meCard" data-action="open-profile" title="查看我的资料"></button>
+      <nav class="sc-tabs" role="tablist" aria-label="会客厅栏目">
+        <button type="button" role="tab" data-action="switch-tab" data-tab="chats">私聊<span class="sc-badge" id="badgeChats" hidden></span></button>
+        <button type="button" role="tab" data-action="switch-tab" data-tab="groups">群聊<span class="sc-badge" id="badgeGroups" hidden></span></button>
+        <button type="button" role="tab" data-action="switch-tab" data-tab="friends">好友<span class="sc-badge" id="badgeFriends" hidden></span></button>
+        <button type="button" role="tab" data-action="switch-tab" data-tab="profile">我的</button>
+      </nav>
+      <div class="sc-side-tools">
+        <form id="friendAddForm" class="sc-addfriend hidden" autocomplete="off">
+          <label for="friendCode">用 ID 码加好友</label>
+          <div class="sc-addfriend-row">
+            <input id="friendCode" name="code" type="text" maxlength="12" placeholder="如 ABCD-EFGH" spellcheck="false" autocapitalize="characters" autocomplete="off">
+            <button type="submit" class="sc-btn primary">加好友</button>
+          </div>
+          <input id="friendNote" name="note" type="text" maxlength="40" placeholder="验证消息（可选）" autocomplete="off">
+        </form>
+        <div id="groupTools" class="sc-group-tools hidden">
+          <button type="button" class="sc-btn primary" data-action="open-create-group">＋ 建群</button>
+          <button type="button" class="sc-btn" data-action="open-join-group">凭群号加入</button>
+        </div>
+      </div>
+      <div class="sc-list" id="sideList"></div>
+    </aside>
+
+    <section class="sc-main" id="mainPane" aria-live="polite"></section>
+  </main>
+
+  <div id="modalRoot"></div>
+  <div id="toastRoot" class="sc-toast-root" aria-live="polite"></div>
+  <script src="/social.js" defer></script>
+</body>
+</html>

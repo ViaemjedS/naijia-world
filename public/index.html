@@ -13,9 +13,8 @@
       if (room) location.replace('/game.html' + location.search + location.hash);
     })();
   </script>
-  <link rel="stylesheet" href="/assets/fonts/fonts.css">
+  <link rel="stylesheet" href="/assets/fonts/fonts-portal.css">
   <link rel="stylesheet" href="/portal.css">
-  <link rel="stylesheet" href="/cg.css">
 </head>
 <body class="portal-body">
   <div id="portalHome" class="portal-screen">
@@ -27,6 +26,7 @@
       <nav class="portal-nav" aria-label="主导航">
         <a href="#games">游戏厅</a>
         <a href="#about">关于</a>
+        <a href="/social.html">会客厅</a>
         <a class="portal-nav-enter" href="/game.html">进入游戏 <span aria-hidden="true">›</span></a>
       </nav>
     </header>
@@ -40,6 +40,7 @@
           <div class="portal-cta">
             <a class="portal-btn primary" href="/game.html"><svg class="ic" aria-hidden="true"><use href="/assets/portal-icons.svg#i-crossed-swords"></use></svg> 进入《奶家争霸》</a>
             <a class="portal-btn secondary" href="/game.html?demo=1">立即试玩</a>
+            <button type="button" class="portal-btn ghost" id="cgOpenBtn" aria-controls="cgOverlay">▷ 观看序章</button>
           </div>
           <dl class="portal-stats">
             <div><dt>收录作品</dt><dd>01</dd></div>
@@ -50,7 +51,7 @@
         </div>
         <div class="portal-hero-art" aria-hidden="true">
           <div class="portal-art-frame">
-            <img src="/assets/art/venice-1500.jpg" alt="" decoding="async">
+            <img src="/assets/art/venice-1500.webp" alt="" decoding="async" fetchpriority="high">
             <span class="portal-art-shade"></span>
             <span class="portal-art-seal"><svg class="ic"><use href="/assets/portal-icons.svg#i-compass"></use></svg></span>
             <span class="portal-art-caption">四门远征图 · 威尼斯 1500</span>
@@ -62,7 +63,7 @@
         <div class="portal-section-head"><span>游戏厅</span><small>作品 01 / 01</small></div>
         <article class="game-card">
           <a class="game-cover" href="/game.html" aria-label="进入奶家争霸">
-            <img src="/assets/art/tapestry.jpg" alt="奶家争霸：中世纪挂毯画" loading="lazy" decoding="async">
+            <img src="/assets/art/tapestry.webp" alt="奶家争霸：中世纪挂毯画" loading="lazy" decoding="async">
             <span class="game-cover-shade"></span>
             <span class="game-ribbon">正在运营 · 2–4 人联机</span>
             <span class="game-seal"><svg class="ic"><use href="/assets/portal-icons.svg#i-dragon-head"></use></svg></span>
@@ -110,7 +111,7 @@
         <p class="cg-subheading" id="cgSubheading">四门并起，谁与争锋</p>
       </header>
       <div class="cg-screen" id="cgScreen">
-        <video id="cgVideo" class="cg-video" playsinline preload="auto" poster="/assets/art/venice-1500.jpg"></video>
+        <video id="cgVideo" class="cg-video" playsinline preload="none" poster="/assets/art/venice-1500.webp"></video>
         <div class="cg-vignette" aria-hidden="true"></div>
         <div class="cg-loading" id="cgLoading"><span></span>古卷展开中…</div>
         <div class="cg-caption" aria-hidden="true">
@@ -134,6 +135,7 @@
     </div>
   </div>
 
+  <script src="/auth-bar.js" defer></script>
   <script type="module" src="/portal.js"></script>
 </body>
 </html>

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#140d07">
+  <meta name="robots" content="noindex, nofollow">
+  <title>领主登记 · 奶家世界</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/assets/fonts/fonts-auth.css">
+  <link rel="stylesheet" href="/auth.css">
+</head>
+<body data-auth-page="register">
+  <main class="auth-wrap">
+    <a class="auth-brand" href="/" aria-label="奶家世界">
+      <span class="auth-seal">奶</span>
+      <span class="auth-brand-copy"><strong>奶家世界</strong><small>NAIJIA WORLD</small></span>
+    </a>
+
+    <section class="auth-card">
+      <p class="auth-kicker">古卷启封 · 领主名册</p>
+      <h1>登记领主名册</h1>
+      <p class="auth-lead">奶家世界仅向受邀领主开放。请凭主人发来的<strong>一次性邀请口令</strong>登记名册，之后用领主名与登录口令入席。</p>
+
+      <form id="authForm" novalidate autocomplete="on">
+        <div class="auth-field">
+          <label for="regUsername">领主名</label>
+          <input class="auth-input" id="regUsername" name="username" type="text" maxlength="16" autocomplete="username" placeholder="2–16 位中文、字母或数字" required>
+        </div>
+        <div class="auth-field">
+          <label for="regPassword">登录口令</label>
+          <input class="auth-input" id="regPassword" name="password" type="password" maxlength="72" autocomplete="new-password" placeholder="至少 8 位，请自行牢记" required>
+        </div>
+        <div class="auth-field">
+          <label for="regConfirm">确认登录口令</label>
+          <input class="auth-input" id="regConfirm" name="confirm" type="password" maxlength="72" autocomplete="new-password" placeholder="再输入一次" required>
+        </div>
+        <div class="auth-field">
+          <label for="regInvite">邀请口令</label>
+          <input class="auth-input code" id="regInvite" name="inviteCode" type="text" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="粘贴主人发来的一次性口令，如 XXXX-XXXX-XXXX-XXXX" required>
+          <p class="auth-hint">每枚口令只能用一次，用后即失效；口令区分大小写，可直接整段粘贴。</p>
+        </div>
+
+        <p class="auth-error" id="authError" role="alert" aria-live="polite"></p>
+        <button class="auth-submit" id="authSubmit" type="submit">登记入册</button>
+      </form>
+
+      <p class="auth-switch">已经登记过？<a id="authSwitchLink" href="/login.html">直接登录</a></p>
+    </section>
+
+    <p class="auth-foot">仅限受邀领主小范围使用 · 非公开站点</p>
+  </main>
+  <script src="/auth.js" defer></script>
+</body>
+</html>

@@ -10,7 +10,7 @@ body.cg-open { overflow: hidden; }
   padding: 16px 0; color: #ebd9b1; overflow: hidden;
   background:
     linear-gradient(180deg, rgba(12, 8, 4, 0.9), rgba(7, 4, 2, 0.95)),
-    url('/assets/art/manuscript.jpg') center 32% / cover fixed,
+    url('/assets/art/manuscript.webp') center 32% / cover fixed,
     #0d0805;
   opacity: 1; transition: opacity 0.46s ease;
 }

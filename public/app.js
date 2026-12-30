@@ -670,7 +670,7 @@ function renderMap() {
       <pattern id="mapDots" width="26" height="26" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="0.8" fill="#5a4325" opacity="0.09"/></pattern>
     </defs>
     <rect width="960" height="680" fill="url(#parchmentMap)" />
-    <image href="/assets/art/manuscript.jpg" x="0" y="0" width="960" height="680" preserveAspectRatio="xMidYMid slice" opacity="0.07" style="mix-blend-mode:multiply" pointer-events="none" />
+    <image href="/assets/art/manuscript.webp" x="0" y="0" width="960" height="680" preserveAspectRatio="xMidYMid slice" opacity="0.07" style="mix-blend-mode:multiply" pointer-events="none" />
     <rect width="960" height="680" fill="url(#mapDots)" />
     <circle cx="170" cy="150" r="245" fill="#b78a34" opacity="0.1" />
     <circle cx="790" cy="150" r="245" fill="#a44a38" opacity="0.09" />

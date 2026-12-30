@@ -1,0 +1,92 @@
+# AGENTS.md · 给接手本项目的新 Agent
+
+> 每次开始一个新会话，先按顺序读这三处，再动手：
+> 1. 本文件（项目地图、命令、约定与坑）
+> 2. `.workbuddy/memory/MEMORY.md`（长期约定与当前状态摘要）
+> 3. `.workbuddy/memory/YYYY-MM-DD.md`（最近几天的日志，最近的在前；倒着读到上次交接）
+>
+> 每次做完实质工作，**收尾前**：把结果追加到当天日志 `.workbuddy/memory/YYYY-MM-DD.md`（只追加、不改旧行），
+> 改动写进 `README.md` 对应章节，最后用 git 提交（见文末「Git 工作流」）。
+
+## 这是什么项目
+
+「奶家世界」——一个带中世纪幻想风格的游戏厅，核心是 2–4 人在线阵营策略游戏《奶家争霸》（奶龙 / 牛门 / 鼠门 / 梨门，前三回合拓荒结盟，之后争圣所或终局计分）。除游戏外还有社交（私聊 / 群聊 / 好友）、一次性邀请口令注册、管理后台。
+
+- **现行技术栈**（仓库根 `npm` workspaces）：
+  - `server/`：Express 5 + TypeScript + Prisma 6 + MySQL 8（`tsx watch` 开发，`tsc` 构建）
+  - `web/`：Vue 3.5 + Vite 6 + TypeScript + Vue Router 4 + Pinia 2
+  - `scripts/`：验收与运维脚本（`e2e.mjs`、`build-fonts.mjs`、`invite.mjs` 等）
+- **旧实现**：仓库根部的 `server.mjs`、`src/`、`public/`、若干 `.html` 是重构前零依赖版本，**仍在仓库中但已不参与新启动链路**，不要往里加新功能；`web/public/assets/` 里保留了它们复用过来的字体、美术与序章视频。
+- 路由：`/` 首页、`/fun` 趣物、`/chat` 聊天、`/me` 我的（四个 Tab），`/game` 游戏页，`/login`、`/register`，`/admin` 管理后台（独立入口，不在导航里）。旧地址 `/social`、`/social.html`、`/game.html` 等重定向到新路由。
+
+## 目录速查
+
+| 位置 | 内容 |
+|---|---|
+| `server/src/app.ts` / `index.ts` | Express 装配、静态托管 `web/dist`、错误处理 / 启动、20s 心跳与清理定时器 |
+| `server/src/routes/` | `auth.ts`、`rooms.ts`、`social.ts`、`admin.ts` |
+| `server/src/services/` | `authService` 账号与会话、`inviteService` 邀请口令、`roomService` 房间与对局、`socialService` 好友/群/消息/SSE/输入中/已读、`adminService` 管理后台 |
+| `server/src/lib/` | `adminGuard` 管理员登录限速、`rateLimit`、`errors`（`HttpError` 带可选 `details`） |
+| `server/src/cli/` | `invite.ts`、`admin.ts`（维护 CLI） |
+| `server/prisma/schema.prisma` | 全部数据模型 |
+| `web/src/pages/` | `HomePage` `FunPage` `ChatPage` `MePage` `GamePage` `LoginPage` `RegisterPage` `AdminPage` |
+| `web/src/components/` | `TabBar` `AppIcon` `AppAvatar` `CgOverlay` 等通用组件 |
+| `web/src/stores/` | `auth.ts`（登录态）、`chat.ts`（社交快照 + SSE） |
+| `web/src/styles/` | `app.css`（白色主题设计系统与 Tab/聊天/游戏外壳）、`auth.css`、`admin.css`、`game.css`、`cg.css` 等 |
+| `web/src/legacy/` | 从旧版抽出的游戏交互脚本（供 `GamePage.vue` 按需动态 import） |
+| `docs/screenshots/` | README 配图与验收截图（`e2e-*.png` 由 E2E 脚本生成） |
+| `.runtime/` | 临时脚本与临时输出（已 gitignore），可以放心放一次性验证脚本 |
+
+## 常用命令（都在仓库根执行）
+
+```powershell
+npm run dev          # 同时起 Express 4173 + Vite 5173；浏览器开 http://localhost:5173
+npm run typecheck    # tsc --noEmit（server）+ vue-tsc --noEmit（web）
+npm run build        # web（vue-tsc + vite build）→ server（tsc）
+npm start            # 生产模式（自动 NODE_ENV=production，单端口 4173 托管 web/dist）
+npm test             # 规则引擎单测（node --test，17 项）
+npm run db:push      # 修改 schema.prisma 后同步数据库
+
+npm run invite -- new --count 5 --note e2e --days 1 > .runtime/invites.txt   # 生成测试邀请口令
+npm run invite -- list | revoke <id/前缀> | prune
+npm run admin -- list
+npm run admin -- reset-password        # 交互式隐藏输入（推荐，密码由用户本人在终端输入）
+
+$env:E2E_BASE='http://127.0.0.1:4173'; $env:E2E_TOKEN='XXXX-XXXX-XXXX-XXXX'; npm run e2e
+```
+
+- **环境与端口**：`server/.env`（已被 gitignore，键为 `DATABASE_URL / PORT / HOST / SESSION_SECRET / UPLOAD_DIR`），模板见 `server/.env.example`。本地默认 MySQL `127.0.0.1:3306/naijia_world`，后端 4173、前端 5173（Vite 代理 `/api` 到 4173）。生产模式 `SESSION_SECRET` 必须 ≥32 位。
+- **E2E**：`scripts/e2e.mjs` 用 `playwright-core` + 本机 Chrome，手机 390×844 与桌面 1440×900 双上下文，跑完会重写 `docs/screenshots/e2e-*.png`。跑之前要准备未使用的邀请口令（每次注册消耗 1 枚）；跑完记得清理测试账号、房间、群与剩余口令（`npm run invite -- prune`，用户在库里删测试 `User` 时级联清理其群/好友/消息、`GameRoom` 单独删）。E2E 默认连 `E2E_BASE`；不设时看脚本里的默认值。
+- 临时文件放 `.runtime/`（已 gitignore）：截图、一次性验证脚本、cookie jar 都放这里。
+
+## 约定与易踩的坑
+
+1. **口令绝不经过工具链（最重要）**。本环境会把工具调用参数/输出里的疑似口令替换成占位串，所以我这边写入或校验的都不是用户真实口令。因此：
+   - 不要用命令/脚本生成、重置、核对用户或管理员口令；不要要求用户把密码发给我。
+   - 管理员口令重置交给用户在自己终端执行 `npm run admin -- reset-password`（隐藏回显 + 两次确认）；用户登录口令由用户在 `/register`、`/admin` 页面自己输入。
+   - 日志、README、提交信息里不出现任何明文口令；需要排查登录失败时用页面上的「登录诊断」（长度、空白、字符码，不含明文）。
+2. **视觉主题**：四个 Tab 页、登录/注册页、`/admin` 统一为**简洁白色主题**（浅白底 `#f5f5f2`、白色圆角卡片、主色 `#b4622d`、系统字体、胶囊按钮），设计变量与通用类集中在 `web/src/styles/app.css` 的 `body.app-body` 作用域内；手机端底部 4 栏导航，≥900px 自动变左侧 218px 侧栏。`/game` 保留中世纪手抄本风格（`.cg-theme` / `game.css`）。`App.vue` 按路由切换 `body` 的 `app-body` / `auth-body` 类，新增页面别忘了对应 `meta`（`tab` / `auth` / `public` / `admin`）。
+3. **`body.app-body a` 别写高优先级**：样式用 `:where(body.app-body) a` 或限定类名，否则会把卡片里按钮的文字颜色覆盖掉（踩过）。
+4. **聊天实时逻辑**在 `server/src/services/socialService.ts` + `web/src/stores/chat.ts`：SSE `/api/social/events` 推 `update` / `typing`；正在输入为进程内 Map（TTL 4.5s，发消息即清），**多实例部署需改共享存储**；已读回执复用 `ChatRead` 表，仅私聊显示、群聊恒为 `false`。
+5. **管理后台**：`/api/admin/*` 用独立 Cookie `nj_admin`（HttpOnly + SameSite=Strict + Path=/api/admin + 8h，签名含口令指纹，改密即失效），写操作必须带 `x-admin-request: 1` 且校验 `Origin`；登录按 IP 5 次/10 分钟锁 15 分钟、全局 10 次/30 分钟锁 30 分钟（进程内，重启清零）。改管理接口时别把这些防护拆掉。
+6. **测试数据要清干净**：用测试账号注册会消耗邀请口令、建房间/群/消息。收尾前删测试 `User`（会级联群/好友/消息）、删测试 `GameRoom`、`revoke` 未用口令并 `prune`，别把脏数据留在用户的真实库里。
+7. `server` 与 `web` 的类型检查是严格的；改完代码至少跑 `npm run typecheck`，涉及界面跑 `npm run build -w web`，提交前跑 `npm test`。不要把 `server/.env`、`server/dist`、`web/dist`、`server/storage`、`.runtime/`、`data/` 之类提交进仓库。
+
+## Git 工作流
+
+- 单一主分支 `main`，远端 `origin`（GitHub）。工作在本地直接提交到 `main` 即可；改动大（跨前后端/改表结构）时先开分支 `feat/<主题>`，验收通过再合回。
+- 一个逻辑改动一个提交，别把无关修改塞一起。提交前检查：
+  ```powershell
+  git status --short          # 确认没有 .env / 临时文件 / 测试数据
+  git diff --cached --stat    # 确认改动范围
+  npm run typecheck && npm test
+  ```
+- 提交信息格式：
+  ```
+  <类型>: <一句话做了什么>
+
+  - 要点/原因，必要时写「验证：…」
+  ```
+  类型用 `feat` / `fix` / `refactor` / `style` / `docs` / `chore` / `test`。例如：`feat: 聊天页支持正在输入提示与私聊已读回执`。
+- 提交前记得同步 `README.md` 与当天 `.workbuddy/memory/YYYY-MM-DD.md`。
+- 推送 `git push origin main` 属于对外操作，先确认用户同意再推；不要 force push，不要改写已经推送的历史。

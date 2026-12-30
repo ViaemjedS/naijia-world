@@ -1,0 +1,3150 @@
+/* ==========================================================================
+   奶歌 · 一起听歌（/song）
+   白色主题下的一套完整样式：入口页、房间主舞台、滚动歌词、聊天 / 点歌 / 队列
+   移动端底部抽屉 + 底部 Dock；桌面端（≥960px）右侧常驻侧栏
+   ========================================================================== */
+
+.ng-page {
+  --ng-accent: #b4622d;
+  --ng-ink: #2a1d16;
+  --ng-soft: #fff4ec;
+  --ng-bg: #ffe3cf;
+  position: relative;
+  background: var(--app-bg, #f5f5f2);
+  color: var(--app-text, #1c1c1c);
+}
+
+.ng-audio {
+  display: none;
+}
+
+/* ==========================================================================
+   封面组件 SongCover（有封面图用图，否则用调色板 + 图标）
+   ========================================================================== */
+.song-cover {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  overflow: hidden;
+  background: var(--sc-bg, #ffe3d1);
+  color: var(--sc-ink, #4b2a1b);
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+  user-select: none;
+}
+
+.song-cover.has-image {
+  background: #ece9e4;
+}
+
+.song-cover-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+
+.song-cover-ring {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.song-cover-ring.ring-a {
+  width: 118%;
+  height: 118%;
+  left: -34%;
+  top: -36%;
+  background: radial-gradient(circle at 34% 34%, var(--sc-accent, #d97b52) 0 31%, transparent 32%);
+  opacity: 0.22;
+}
+
+.song-cover-ring.ring-b {
+  width: 86%;
+  height: 86%;
+  right: -22%;
+  bottom: -24%;
+  border: 1.5px solid var(--sc-accent, #d97b52);
+  opacity: 0.3;
+}
+
+.song-cover-icon {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+}
+
+.song-cover-caption {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  z-index: 2;
+  padding: 5px 9px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.84);
+  color: var(--sc-ink, #4b2a1b);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.35;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==========================================================================
+   入口页：创建房间 / 邀请码加入 / 收到的邀请
+   ========================================================================== */
+.ng-entry-wrap {
+  max-width: 1020px;
+  margin: 0 auto;
+}
+
+.ng-entry-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 18px;
+}
+
+.ng-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ng-brand-logo {
+  width: 46px;
+  height: 46px;
+  border-radius: 15px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: #fff;
+  background: linear-gradient(145deg, #d98555 0%, #b4622d 62%, #96501f 100%);
+  box-shadow: 0 8px 20px rgba(180, 98, 45, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.ng-kicker {
+  margin: 0 0 2px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--app-accent, #b4622d);
+  text-transform: uppercase;
+}
+
+.ng-brand h1 {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 780;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.ng-slogan {
+  margin: 4px 0 0 58px;
+  font-size: 14px;
+  color: var(--app-muted, #8f8f8a);
+  line-height: 1.5;
+}
+
+/* ---------- 主视觉 ---------- */
+.ng-entry-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 26px;
+  padding: 26px 22px 28px;
+  color: #fff;
+  background:
+    radial-gradient(70% 84% at 88% 16%, rgba(240, 165, 117, 0.5) 0%, transparent 62%),
+    radial-gradient(62% 72% at 6% 98%, rgba(180, 98, 45, 0.44) 0%, transparent 64%),
+    linear-gradient(135deg, #2c1d16 0%, #3c2519 46%, #221713 100%);
+  box-shadow: 0 18px 44px rgba(40, 24, 14, 0.22);
+}
+
+.ng-hero-copy {
+  position: relative;
+  z-index: 1;
+  max-width: 560px;
+}
+
+.ng-hero-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #ffe6d4;
+  margin-bottom: 12px;
+}
+
+.ng-hero-copy h2 {
+  margin: 0 0 10px;
+  font-size: 24px;
+  font-weight: 780;
+  line-height: 1.28;
+  letter-spacing: -0.01em;
+  color: #fff;
+}
+
+.ng-hero-copy > p {
+  margin: 0 0 14px;
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: rgba(255, 240, 230, 0.8);
+  max-width: 440px;
+}
+
+.ng-hero-features {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 0;
+  margin: 0;
+}
+
+.ng-hero-features li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 11.5px;
+  color: rgba(255, 244, 236, 0.92);
+  white-space: nowrap;
+}
+
+.ng-hero-art {
+  position: absolute;
+  right: 8px;
+  bottom: -30px;
+  width: 236px;
+  height: 236px;
+  pointer-events: none;
+}
+
+.ng-hero-vinyl {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 198px;
+  height: 198px;
+  border-radius: 50%;
+  background:
+    repeating-radial-gradient(circle at 50% 50%, #1b1b1b 0 3px, #272727 3px 6px),
+    #161616;
+  box-shadow: 0 22px 52px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  animation: ng-spin 24s linear infinite;
+}
+
+.ng-hero-vinyl span {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #3b2418 0 17%, #d98555 18% 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+
+.ng-hero-disc {
+  position: absolute;
+  right: 64px;
+  bottom: 54px;
+  width: 80px;
+  height: 80px;
+  border-radius: 24px;
+  display: grid;
+  place-items: center;
+  color: #5a2e18;
+  background: linear-gradient(145deg, #ffd9b8 0%, #f0a575 56%, #d97b52 100%);
+  box-shadow: 0 16px 32px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  animation: ng-float 5s ease-in-out infinite;
+}
+
+.ng-hero-note {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.ng-hero-note.note-a {
+  top: 16px;
+  left: 26px;
+  animation: ng-float 4.2s ease-in-out infinite;
+}
+
+.ng-hero-note.note-b {
+  top: 66px;
+  left: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  animation: ng-float 5.6s ease-in-out 0.6s infinite;
+}
+
+/* ---------- 创建 / 加入卡片 ---------- */
+.ng-entry-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.ng-card {
+  display: flex;
+  flex-direction: column;
+  padding: 18px 18px 18px;
+  border-radius: 22px;
+  border: 1px solid var(--app-line, #efeeeb);
+  background: #fff;
+  box-shadow: 0 10px 28px rgba(30, 25, 20, 0.045);
+}
+
+.ng-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.ng-card-ic {
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--app-accent-soft, #f8efe8);
+  color: var(--app-accent, #b4622d);
+}
+
+.ng-card-ic.blue {
+  background: #e9f1fb;
+  color: #3d6db3;
+}
+
+.ng-card-head h2 {
+  margin: 1px 0 3px;
+  font-size: 17px;
+  font-weight: 680;
+  letter-spacing: -0.01em;
+}
+
+.ng-card-head p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--app-muted, #8f8f8a);
+}
+
+.ng-label {
+  display: block;
+  margin: 0 0 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #6b6b66;
+}
+
+.ng-block-btn {
+  width: 100%;
+  height: 44px;
+  margin-top: 12px;
+  font-size: 14.5px;
+}
+
+.ng-card-foot {
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: var(--app-muted, #8f8f8a);
+  text-align: center;
+}
+
+.ng-join-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ng-join-row .nj-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.ng-join-row .nj-btn {
+  flex: none;
+  height: 44px;
+}
+
+.ng-code-input {
+  text-align: center;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  padding-left: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ng-saved-chip {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px dashed #dcc8b6;
+  background: #fbf7f2;
+  color: #7a5a3e;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.ng-saved-chip:hover:not(:disabled) {
+  background: #f7f0e8;
+  border-color: #cfa98c;
+}
+
+.ng-saved-chip b {
+  letter-spacing: 0.12em;
+  font-weight: 700;
+}
+
+.ng-saved-chip:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* ---------- 收到的邀请 ---------- */
+.ng-invites-card {
+  margin-top: 18px;
+  padding: 16px 18px 18px;
+  border-radius: 22px;
+  border: 1px solid var(--app-line, #efeeeb);
+  background: #fff;
+  box-shadow: 0 10px 28px rgba(30, 25, 20, 0.04);
+}
+
+.ng-invites-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.ng-invites-head h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 680;
+}
+
+.ng-invites-head h2 svg {
+  color: var(--app-accent, #b4622d);
+}
+
+.ng-invites-head > span {
+  font-size: 12px;
+  color: var(--app-accent, #b4622d);
+  background: var(--app-accent-soft, #f8efe8);
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.ng-invite-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ng-invite-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: #faf9f7;
+  border: 1px solid #f1efeb;
+}
+
+.ng-invite-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ng-invite-info strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-text, #1c1c1c);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ng-invite-info span {
+  font-size: 11.5px;
+  color: var(--app-muted, #8f8f8a);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ng-btn-sm {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+
+.ng-icon-btn {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #8c8c87;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.ng-icon-btn:hover {
+  background: #f1f0ed;
+  color: #4a4a46;
+}
+
+.ng-icon-btn.subtle {
+  color: #a3a09a;
+}
+
+.ng-invite-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 13px;
+  border-radius: 14px;
+  background: #faf9f7;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--app-muted, #8f8f8a);
+}
+
+.ng-invite-empty svg {
+  flex: none;
+  color: var(--app-accent, #b4622d);
+}
+
+.ng-invite-empty span {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ==========================================================================
+   房间：整体骨架
+   ========================================================================== */
+.ng-page.ng-in-room {
+  height: 100dvh;
+  overflow: hidden;
+  background: #f6f2ee;
+}
+
+.ng-room {
+  position: relative;
+  isolation: isolate;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  --ng-solid: #3a2418;
+  --ng-solid: color-mix(in srgb, var(--ng-ink, #2a1d16) 86%, var(--ng-accent, #b4622d));
+  --ng-accent-deep: #8a4b28;
+  --ng-accent-deep: color-mix(in srgb, var(--ng-accent, #b4622d) 52%, var(--ng-ink, #2a1d16));
+  color: var(--ng-ink, #2a1d16);
+  background: #f7f3ef;
+}
+
+.ng-room-bg {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: #f7f3ef;
+  background-image:
+    radial-gradient(72% 56% at 6% -4%, color-mix(in srgb, var(--ng-bg, #ffe3cf) 60%, #fff) 0%, transparent 70%),
+    radial-gradient(62% 52% at 102% 2%, color-mix(in srgb, var(--ng-soft, #fff4ec) 78%, #fff) 0%, transparent 72%),
+    linear-gradient(180deg, #fcfaf8 0%, #f5f1ed 100%);
+}
+
+/* ---------- 顶栏 ---------- */
+.ng-room-head {
+  position: relative;
+  z-index: 10;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  padding-top: calc(10px + env(safe-area-inset-top));
+  background: rgba(255, 255, 255, 0.74);
+  border-bottom: 1px solid rgba(28, 28, 28, 0.06);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+}
+
+.ng-head-back {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(28, 28, 28, 0.05);
+  color: inherit;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.16s ease, transform 0.12s ease;
+}
+
+.ng-head-back:hover {
+  background: rgba(28, 28, 28, 0.09);
+}
+
+.ng-head-back:active {
+  transform: scale(0.94);
+}
+
+.ng-room-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ng-room-title strong {
+  font-size: 15px;
+  font-weight: 680;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ng-code-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(28, 28, 28, 0.08);
+  background: rgba(255, 255, 255, 0.78);
+  color: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.ng-code-chip:hover {
+  background: #fff;
+  border-color: rgba(28, 28, 28, 0.16);
+}
+
+.ng-head-right {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ng-members {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ng-member-stack {
+  display: flex;
+  align-items: center;
+}
+
+.ng-member-avatar {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  margin-left: -8px;
+  display: grid;
+  place-items: center;
+  background: #eee;
+  border: 2px solid #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  overflow: visible;
+  opacity: 0.6;
+  filter: grayscale(0.4);
+  transition: opacity 0.2s ease, filter 0.2s ease;
+}
+
+.ng-member-avatar:first-child {
+  margin-left: 0;
+}
+
+.ng-member-avatar.online {
+  opacity: 1;
+  filter: none;
+}
+
+.ng-member-avatar > * {
+  border-radius: 50%;
+  overflow: hidden;
+}
+
+.ng-member-avatar.online::after {
+  content: "";
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #35a05a;
+  border: 1.5px solid #fff;
+}
+
+.ng-member-more {
+  width: 30px;
+  height: 30px;
+  margin-left: -8px;
+  border-radius: 50%;
+  background: #fff;
+  border: 1px solid var(--app-line, #efeeeb);
+  display: grid;
+  place-items: center;
+  font-size: 10.5px;
+  font-weight: 650;
+  color: #7a7a75;
+}
+
+.ng-online-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: #6f6a64;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ng-online-count i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #35a05a;
+  box-shadow: 0 0 0 3px rgba(53, 160, 90, 0.15);
+}
+
+.ng-invite-btn {
+  height: 36px;
+  padding: 0 13px;
+  font-size: 13px;
+  gap: 6px;
+}
+
+/* ---------- 邀请横幅 ---------- */
+.ng-invite-banner {
+  position: relative;
+  z-index: 15;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  background: #fff7ef;
+  border-bottom: 1px solid #f3e4d6;
+  font-size: 12.5px;
+  color: #6b4a33;
+  animation: ng-slide-down 0.24s ease both;
+}
+
+.ng-invite-banner > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ng-invite-banner b {
+  font-weight: 650;
+  color: #4a2c19;
+}
+
+.ng-invite-banner .ng-btn-sm {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+/* ---------- 主体（左主舞台 + 右侧栏） ---------- */
+.ng-room-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.ng-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 14px calc(84px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+/* ==========================================================================
+   主舞台：唱片封面 + 当前曲目 + 进度 + 切歌
+   ========================================================================== */
+.ng-stage {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 22px 18px 20px;
+  border-radius: 26px;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.84);
+  box-shadow: 0 14px 40px rgba(60, 35, 20, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  text-align: center;
+}
+
+.ng-cover-wrap {
+  position: relative;
+  flex: none;
+  width: 210px;
+  height: 210px;
+  margin: 4px auto;
+}
+
+.ng-vinyl {
+  position: absolute;
+  left: calc(50% - 95px + 26px);
+  top: calc(50% - 95px + 14px);
+  width: 190px;
+  height: 190px;
+  border-radius: 50%;
+  background:
+    repeating-radial-gradient(circle at 50% 50%, #1c1c1c 0 2px, #292929 2px 4px),
+    radial-gradient(circle at 50% 50%, #2c2c2c 0%, #141414 100%);
+  box-shadow: 0 12px 26px rgba(30, 18, 10, 0.22);
+  will-change: transform;
+}
+
+.ng-vinyl::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 58px;
+  height: 58px;
+  margin: -29px 0 0 -29px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #2e1c12 0 14%, var(--ng-accent, #df7a4f) 15% 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+
+.ng-stage-cover {
+  position: relative;
+  z-index: 1;
+  border-radius: 28px;
+  box-shadow: 0 18px 36px rgba(40, 22, 10, 0.22), 0 2px 6px rgba(0, 0, 0, 0.08);
+  will-change: transform;
+}
+
+.ng-cover-wrap.spinning .ng-vinyl {
+  animation: ng-spin 8s linear infinite;
+}
+
+.ng-cover-wrap.spinning .ng-stage-cover {
+  animation: ng-cover-breathe 4.4s ease-in-out infinite;
+}
+
+.ng-now {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.ng-now-top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.ng-now-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 10px 0 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid rgba(28, 28, 28, 0.05);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ng-accent-deep, #8a4b28);
+}
+
+.ng-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 11px;
+}
+
+.ng-eq i {
+  width: 2.5px;
+  height: 100%;
+  border-radius: 2px;
+  background: currentColor;
+  transform: scaleY(0.38);
+  transform-origin: center bottom;
+}
+
+.ng-eq.on i {
+  animation: ng-eq 0.92s ease-in-out infinite;
+}
+
+.ng-eq.on i:nth-child(1) { animation-delay: 0s; }
+.ng-eq.on i:nth-child(2) { animation-delay: 0.18s; }
+.ng-eq.on i:nth-child(3) { animation-delay: 0.34s; }
+.ng-eq.on i:nth-child(4) { animation-delay: 0.1s; }
+
+.ng-src-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: #fdeee4;
+  border: 1px solid #f6dccb;
+  color: #b4622d;
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.ng-src-tag.builtin {
+  background: #eaf3ea;
+  border-color: #d5e7d6;
+  color: #3f7a4a;
+}
+
+.ng-now-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: rgba(28, 28, 28, 0.055);
+  color: #6f6a64;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ng-now-badge.playing {
+  background: #eaf6ee;
+  color: #2f8a4f;
+}
+
+.ng-now-badge.loading {
+  background: #fff6e5;
+  color: #a97622;
+}
+
+.ng-now-badge.error {
+  background: #fdecea;
+  color: #c4453c;
+}
+
+.ng-now-title {
+  margin: 10px 0 0;
+  font-size: 24px;
+  font-weight: 760;
+  letter-spacing: -0.01em;
+  line-height: 1.28;
+  color: #1f1713;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.ng-now-title.empty {
+  font-size: 20px;
+  font-weight: 640;
+  color: #8f8a85;
+}
+
+.ng-now-artist {
+  margin: 3px 0 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #7c726a;
+  overflow-wrap: anywhere;
+}
+
+.ng-requested {
+  margin: 7px 0 0;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.66);
+  border: 1px solid rgba(28, 28, 28, 0.05);
+  font-size: 11.5px;
+  color: #9a8d83;
+}
+
+.ng-progress-wrap {
+  width: 100%;
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ng-progress {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(28, 28, 28, 0.075);
+  overflow: hidden;
+}
+
+.ng-progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--ng-accent, #b4622d) 0%, var(--ng-accent-deep, #8a4b28) 100%);
+  transition: width 0.14s linear;
+}
+
+.ng-times {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: #8c837b;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.ng-actions {
+  width: 100%;
+  margin-top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.ng-skip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 42px;
+  padding: 0 15px;
+  border-radius: 999px;
+  border: 1px solid rgba(28, 28, 28, 0.1);
+  background: #fff;
+  color: #2a211c;
+  font-size: 13.5px;
+  font-weight: 650;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(40, 25, 15, 0.06);
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease, transform 0.12s ease;
+}
+
+.ng-skip-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--ng-accent, #b4622d) 42%, #fff);
+  background: #fdfaf7;
+}
+
+.ng-skip-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.ng-skip-btn b {
+  margin-left: 1px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(28, 28, 28, 0.07);
+  color: #6f6a64;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ng-skip-btn.voted,
+.ng-skip-btn.voted:hover:not(:disabled) {
+  background: var(--ng-solid, #3a2418);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--ng-solid, #3a2418) 34%, transparent);
+}
+
+.ng-skip-btn.voted b {
+  background: rgba(255, 255, 255, 0.24);
+  color: #fff;
+}
+
+.ng-skip-btn:disabled {
+  cursor: wait;
+}
+
+.ng-skip-btn.busy {
+  animation: ng-pulse 1s ease-in-out infinite;
+}
+
+.ng-skip-hint {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #8c837b;
+  text-align: center;
+}
+
+.ng-unlock-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ng-solid, #3a2418);
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 650;
+  cursor: pointer;
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--ng-solid, #3a2418) 30%, transparent);
+  animation: ng-pulse 1.8s ease-in-out infinite;
+}
+
+.ng-unlock-btn:active {
+  transform: scale(0.96);
+}
+
+.ng-reconnecting {
+  font-size: 11.5px;
+  color: #a97622;
+  background: #fff6e5;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+/* ==========================================================================
+   歌词卡片
+   ========================================================================== */
+.ng-lyrics-card {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.84);
+  box-shadow: 0 14px 40px rgba(60, 35, 20, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.ng-lyrics-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 18px 11px;
+  border-bottom: 1px solid rgba(28, 28, 28, 0.05);
+}
+
+.ng-lyrics-head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 680;
+  color: #3a2d25;
+  white-space: nowrap;
+}
+
+.ng-lyrics-head h3 svg {
+  color: var(--ng-accent, #b4622d);
+}
+
+.ng-lyrics-head > span {
+  min-width: 0;
+  font-size: 11.5px;
+  color: #9a9189;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ng-lyrics {
+  position: relative;
+  height: clamp(230px, 42dvh, 400px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 22px 20px 0;
+  mask-image: linear-gradient(180deg, transparent 0, #000 46px, #000 calc(100% - 58px), transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 46px, #000 calc(100% - 58px), transparent 100%);
+}
+
+.ng-lyric-line {
+  margin: 0;
+  padding: 9px 0;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.55;
+  text-align: center;
+  color: rgba(58, 45, 37, 0.4);
+  transform-origin: center center;
+  transition: color 0.3s ease, transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+  overflow-wrap: anywhere;
+}
+
+.ng-lyric-line.passed {
+  color: rgba(58, 45, 37, 0.3);
+}
+
+.ng-lyric-line.active {
+  color: var(--ng-ink, #1f1713);
+  font-weight: 740;
+  transform: scale(1.08);
+}
+
+.ng-lyrics-tail {
+  height: 44%;
+  flex: none;
+}
+
+.ng-lyrics-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 230px;
+  padding: 24px 16px;
+  text-align: center;
+  color: #8c837b;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.ng-lyrics-empty.small {
+  min-height: 140px;
+  font-size: 12.5px;
+  color: #9a9189;
+  padding: 16px 12px;
+}
+
+.ng-lyrics-empty-ic {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  margin-bottom: 6px;
+  background: rgba(180, 98, 45, 0.1);
+  color: var(--ng-accent, #b4622d);
+}
+
+.ng-lyrics-empty strong {
+  font-size: 15px;
+  font-weight: 680;
+  color: #4a3d34;
+}
+
+.ng-lyrics-empty p {
+  margin: 0;
+  font-size: 12.5px;
+  color: #9a9189;
+}
+
+/* ==========================================================================
+   侧栏面板：聊天 / 点歌 / 队列（移动端底部抽屉）
+   ========================================================================== */
+.ng-side-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(20, 16, 12, 0.36);
+  animation: ng-fade 0.2s ease both;
+}
+
+.ng-side {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 71;
+  height: 78dvh;
+  max-height: 680px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 24px 24px 0 0;
+  background: #fff;
+  box-shadow: 0 -18px 50px rgba(30, 20, 12, 0.2);
+  padding-bottom: env(safe-area-inset-bottom);
+  transform: translateY(105%);
+  transition: transform 0.3s cubic-bezier(0.2, 0.85, 0.25, 1);
+  will-change: transform;
+}
+
+.ng-side.open {
+  transform: translateY(0);
+}
+
+.ng-side-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 12px 10px 14px;
+  border-bottom: 1px solid #f1efeb;
+}
+
+.ng-side-tabs {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: #f5f3f0;
+}
+
+.ng-side-tabs button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #7c746d;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.ng-side-tabs button.active {
+  background: #fff;
+  color: #2a211c;
+  box-shadow: 0 2px 6px rgba(30, 20, 12, 0.08);
+}
+
+.ng-tab-badge,
+.ng-tab-count {
+  font-style: normal;
+  display: inline-grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.ng-tab-badge {
+  background: #c4453c;
+  color: #fff;
+}
+
+.ng-tab-count {
+  background: #eae6e1;
+  color: #6f6a64;
+}
+
+.ng-side-tabs button.active .ng-tab-count {
+  background: #f1ede8;
+}
+
+.ng-sheet-close {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #7a7a75;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.16s ease;
+}
+
+.ng-sheet-close:hover {
+  background: #f4f3f1;
+}
+
+.ng-side-panel {
+  flex: 1;
+  min-height: 0;
+}
+
+.ng-chat-panel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ng-library-panel,
+.ng-queue-panel {
+  display: block;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 12px 14px 18px;
+}
+
+/* ---------- 空状态 ---------- */
+.ng-panel-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 30px 16px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #8c837b;
+}
+
+.ng-chat-list .ng-panel-empty {
+  margin: auto 0;
+  flex: none;
+}
+
+.ng-panel-empty.small {
+  padding: 22px 12px;
+  font-size: 12.5px;
+  min-height: 96px;
+}
+
+.ng-panel-empty.error {
+  color: #c4453c;
+}
+
+.ng-panel-empty.error .nj-btn {
+  margin-top: 8px;
+}
+
+.ng-panel-empty-ic {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  margin-bottom: 4px;
+  background: #f5f3f0;
+  color: #9a9189;
+}
+
+.ng-panel-empty strong {
+  font-size: 14px;
+  font-weight: 650;
+  color: #4a443f;
+}
+
+.ng-panel-empty p {
+  margin: 0;
+  font-size: 12.5px;
+  color: #9a9189;
+}
+
+/* ---------- 聊天 ---------- */
+.ng-chat-list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 14px 8px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.ng-chat-system {
+  align-self: center;
+  max-width: 92%;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(28, 28, 28, 0.04);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #9a9189;
+  text-align: center;
+}
+
+.ng-chat-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 88%;
+  align-self: flex-start;
+}
+
+.ng-chat-row.me {
+  align-self: flex-end;
+  flex-direction: row-reverse;
+}
+
+.ng-chat-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ng-chat-row.me .ng-chat-col {
+  align-items: flex-end;
+}
+
+.ng-chat-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px;
+  font-size: 11px;
+  color: #9a9189;
+}
+
+.ng-chat-meta span {
+  font-weight: 600;
+  color: #7c746d;
+}
+
+.ng-chat-meta time {
+  font-size: 10.5px;
+  color: #b0a9a2;
+  font-variant-numeric: tabular-nums;
+}
+
+.ng-chat-bubble {
+  max-width: 100%;
+  padding: 8px 12px;
+  border-radius: 4px 16px 16px 16px;
+  background: #f5f3f0;
+  color: #2a2520;
+  font-size: 13.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.ng-chat-row.me .ng-chat-bubble {
+  border-radius: 16px 4px 16px 16px;
+  background: var(--ng-solid, #3a2418);
+  color: #fff;
+}
+
+.ng-chat-composer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 8px;
+  border-top: 1px solid #f1efeb;
+  background: #fff;
+}
+
+.ng-chat-composer input {
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  padding: 0 14px;
+  border: 1px solid #e8e5e0;
+  border-radius: 999px;
+  background: #faf9f7;
+  font-size: 14px;
+  color: #2a211c;
+  outline: none;
+  transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.ng-chat-composer input::placeholder {
+  color: #aaaaa5;
+}
+
+.ng-chat-composer input:focus {
+  border-color: #d3a988;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(180, 98, 45, 0.1);
+}
+
+.ng-send-btn {
+  width: 42px;
+  height: 42px;
+  flex: none;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ng-solid, #3a2418);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: opacity 0.16s ease, transform 0.12s ease, background 0.16s ease;
+}
+
+.ng-send-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.ng-send-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.ng-chat-note {
+  flex: none;
+  margin: 0;
+  padding: 0 14px 10px;
+  font-size: 10.5px;
+  color: #b0a9a2;
+  text-align: center;
+}
+
+/* ---------- 点歌 ---------- */
+.ng-lib-tabs {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: #f5f3f0;
+}
+
+.ng-lib-tabs button {
+  flex: 1;
+  height: 34px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #7c746d;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.ng-lib-tabs button.active {
+  background: #fff;
+  color: #2a211c;
+  box-shadow: 0 1px 4px rgba(30, 20, 12, 0.08);
+}
+
+.ng-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 42px;
+  margin-bottom: 12px;
+  padding: 0 6px 0 12px;
+  border: 1px solid #e8e5e0;
+  border-radius: 999px;
+  background: #faf9f7;
+  color: #9a9189;
+  transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.ng-search:focus-within {
+  border-color: #d3a988;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(180, 98, 45, 0.1);
+}
+
+.ng-search > svg {
+  flex: none;
+}
+
+.ng-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  font-size: 13.5px;
+  color: #2a211c;
+  outline: none;
+}
+
+.ng-search input::placeholder {
+  color: #aaaaa5;
+}
+
+.ng-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.ng-search-clear {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border: 0;
+  border-radius: 50%;
+  background: #ece9e4;
+  color: #7c746d;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.ng-search-btn {
+  height: 32px;
+  padding: 0 13px;
+  flex: none;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ng-solid, #3a2418);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.16s ease;
+}
+
+.ng-search-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ng-search-hints > p {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #6f6a64;
+}
+
+.ng-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.ng-chip-row button {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid #ece8e3;
+  border-radius: 999px;
+  background: #fff;
+  color: #5a5048;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+}
+
+.ng-chip-row button:hover {
+  border-color: #d9b99f;
+  background: #fdf8f4;
+  color: #9c5222;
+}
+
+.ng-chip-row button:active {
+  transform: scale(0.97);
+}
+
+.ng-lib-note {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #faf8f6;
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: #9a9189;
+}
+
+.ng-lib-note.builtin {
+  margin-bottom: 12px;
+}
+
+.ng-song-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ng-song-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 6px;
+  border-radius: 14px;
+  transition: background 0.15s ease;
+}
+
+.ng-song-row:hover {
+  background: #faf8f6;
+}
+
+.ng-song-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ng-song-meta strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: #2a2520;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ng-song-meta span {
+  font-size: 11.5px;
+  color: #8c837b;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ng-song-meta em {
+  font-style: normal;
+}
+
+.ng-song-dur {
+  flex: none;
+  font-size: 11.5px;
+  color: #a39b94;
+  font-variant-numeric: tabular-nums;
+}
+
+.ng-add-btn {
+  flex: none;
+  min-width: 54px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--ng-solid, #3a2418);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.ng-add-btn:hover:not(:disabled) {
+  filter: brightness(0.94);
+}
+
+.ng-add-btn.queued,
+.ng-add-btn.disabled {
+  background: #f5f3f0;
+  border-color: #ece9e4;
+  color: #9a9189;
+  filter: none;
+}
+
+.ng-add-btn.disabled {
+  color: #b0a9a2;
+}
+
+.ng-add-btn:disabled {
+  cursor: default;
+}
+
+/* ---------- 队列 ---------- */
+.ng-queue-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ng-now-mini {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 10px;
+  border-radius: 16px;
+  border: 1px solid #f0ede9;
+  background: #faf8f6;
+}
+
+.ng-now-mini-label {
+  width: 100%;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--ng-accent-deep, #8a4b28);
+}
+
+.ng-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 4px 2px 0;
+  font-size: 12px;
+  color: #8c837b;
+}
+
+.ng-queue-head strong {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: #5a5048;
+}
+
+.ng-queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ng-queue-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 4px;
+  border-radius: 12px;
+  transition: background 0.15s ease;
+}
+
+.ng-queue-row:hover {
+  background: #faf8f6;
+}
+
+.ng-queue-index {
+  width: 18px;
+  flex: none;
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #b0a9a2;
+  font-variant-numeric: tabular-nums;
+}
+
+.ng-remove-btn {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #a39b94;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.ng-remove-btn:hover:not(:disabled) {
+  background: #fdecea;
+  color: #c4453c;
+}
+
+.ng-remove-btn:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+/* ---------- 移动端底部 Dock ---------- */
+.ng-mobile-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2px;
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+  background: rgba(255, 255, 255, 0.92);
+  border-top: 1px solid rgba(28, 28, 28, 0.06);
+  backdrop-filter: blur(16px) saturate(1.2);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+}
+
+.ng-mobile-dock button {
+  position: relative;
+  height: 48px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #8c837b;
+  cursor: pointer;
+  transition: color 0.16s ease, background 0.16s ease;
+}
+
+.ng-mobile-dock button.active {
+  color: var(--ng-accent-deep, #8a4b28);
+}
+
+.ng-mobile-dock button:active {
+  background: rgba(28, 28, 28, 0.04);
+}
+
+.ng-dock-badge,
+.ng-dock-count {
+  position: absolute;
+  top: 2px;
+  left: calc(50% + 4px);
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  color: #fff;
+}
+
+.ng-dock-badge {
+  background: #c4453c;
+}
+
+.ng-dock-count {
+  background: #a39b94;
+}
+
+/* ==========================================================================
+   邀请好友弹层
+   ========================================================================== */
+.ng-invite-sheet {
+  max-width: 460px;
+}
+
+.ng-invite-sheet .nj-sheet-head {
+  align-items: flex-start;
+  gap: 12px;
+  padding-top: 20px;
+}
+
+.ng-invite-sheet .nj-sheet-head h3 {
+  margin: 0;
+}
+
+.ng-invite-sheet .nj-sheet-head p {
+  margin: 5px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #8c837b;
+}
+
+.ng-invite-sheet .nj-sheet-head .nj-sheet-close {
+  margin-top: -2px;
+  flex: none;
+}
+
+.ng-invite-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  margin-bottom: 14px;
+  border-radius: 16px;
+  border: 1px solid #f0ede9;
+  background: #faf8f6;
+}
+
+.ng-invite-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #8c837b;
+}
+
+.ng-invite-line > span {
+  flex: none;
+  width: 52px;
+}
+
+.ng-invite-line > b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: 13px;
+  color: #2a2520;
+}
+
+.ng-invite-line > b.ng-invite-code {
+  font-size: 16px;
+  font-weight: 750;
+  letter-spacing: 0.18em;
+  color: var(--app-accent, #b4622d);
+  font-variant-numeric: tabular-nums;
+}
+
+.ng-invite-line > b.ng-invite-link {
+  font-weight: 500;
+  font-size: 12px;
+  color: #6f6a64;
+  letter-spacing: 0;
+}
+
+.ng-friends-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.ng-friends-head strong {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: #2a2520;
+}
+
+.ng-friends-head span {
+  font-size: 11.5px;
+  color: #8c837b;
+}
+
+.ng-friend-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ng-friend-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #f0ede9;
+  border-radius: 14px;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.ng-friend-row:hover:not(:disabled) {
+  border-color: #e3d3c4;
+  background: #fdfaf7;
+}
+
+.ng-friend-row.selected {
+  border-color: #d9a37e;
+  background: #fdf7f1;
+}
+
+.ng-friend-row.done {
+  background: #faf9f7;
+  cursor: default;
+  opacity: 0.76;
+}
+
+.ng-friend-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #2a2520;
+}
+
+.ng-friend-state {
+  flex: none;
+  font-size: 11.5px;
+  color: #9a9189;
+}
+
+.ng-friend-check {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--app-accent, #b4622d);
+  color: #fff;
+}
+
+.ng-text-link {
+  color: var(--app-accent, #b4622d);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ==========================================================================
+   动画
+   ========================================================================== */
+@keyframes ng-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes ng-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-7px); }
+}
+
+@keyframes ng-cover-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.015); }
+}
+
+@keyframes ng-eq {
+  0%, 100% { transform: scaleY(0.36); }
+  50% { transform: scaleY(1); }
+}
+
+@keyframes ng-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.72; }
+}
+
+@keyframes ng-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes ng-slide-down {
+  from { transform: translateY(-8px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+/* ==========================================================================
+   移动端优先细节（<900px）
+   ========================================================================== */
+@media (max-width: 899px) {
+  /* iOS 聚焦输入框字号不足 16px 会自动放大页面，这里统一到 16px */
+  .ng-entry-wrap .nj-input,
+  .ng-chat-composer input,
+  .ng-search input {
+    font-size: 16px;
+  }
+
+  .ng-head-back {
+    width: 40px;
+    height: 40px;
+  }
+
+  .ng-code-chip {
+    height: 28px;
+    padding: 0 9px;
+  }
+
+  .ng-invite-btn {
+    height: 40px;
+    padding: 0 14px;
+  }
+
+  /* 抽屉关闭时不可见、不响应触摸，避免误触与读屏聚焦 */
+  .ng-side {
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 0.3s cubic-bezier(0.2, 0.85, 0.25, 1), visibility 0s linear 0.3s;
+  }
+
+  .ng-side.open {
+    visibility: visible;
+    pointer-events: auto;
+    transition: transform 0.3s cubic-bezier(0.2, 0.85, 0.25, 1), visibility 0s;
+  }
+
+  .ng-side-head {
+    position: relative;
+    padding: 16px 10px 10px 12px;
+  }
+
+  .ng-side-head::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 6px;
+    width: 38px;
+    height: 4px;
+    margin-left: -19px;
+    border-radius: 999px;
+    background: #e4e0db;
+  }
+
+  .ng-side-tabs button {
+    height: 38px;
+    padding: 0 13px;
+    gap: 6px;
+  }
+
+  .ng-sheet-close {
+    width: 38px;
+    height: 38px;
+  }
+
+  .ng-chat-composer input {
+    height: 44px;
+  }
+
+  .ng-send-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .ng-search {
+    height: 44px;
+  }
+
+  .ng-search-btn {
+    height: 34px;
+  }
+
+  .ng-chip-row button {
+    height: 34px;
+    padding: 0 14px;
+  }
+
+  .ng-add-btn {
+    height: 36px;
+    min-width: 62px;
+    padding: 0 14px;
+    font-size: 13px;
+  }
+
+  .ng-remove-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .ng-song-row {
+    padding: 8px 4px;
+    gap: 11px;
+  }
+
+  .ng-queue-row {
+    padding: 7px 4px;
+  }
+
+  .ng-friend-row {
+    padding: 10px 12px;
+    min-height: 56px;
+  }
+
+  .ng-invite-line .ng-btn-sm {
+    height: 36px;
+    padding: 0 14px;
+  }
+
+  .ng-btn-sm {
+    height: 36px;
+    padding: 0 14px;
+  }
+
+  /* 触摸按压反馈 */
+  .ng-song-row:active,
+  .ng-queue-row:active,
+  .ng-friend-row:not(:disabled):active {
+    background: #f3f1ee;
+  }
+
+  .ng-skip-btn:active:not(:disabled),
+  .ng-btn-sm:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .ng-mobile-dock button {
+    min-height: 50px;
+  }
+
+  .ng-room {
+    overscroll-behavior: none;
+  }
+
+  .ng-stage {
+    padding: 18px 16px;
+  }
+
+  .ng-cover-wrap {
+    width: 198px;
+    height: 198px;
+  }
+
+  .ng-cover-wrap .ng-vinyl {
+    width: 180px;
+    height: 180px;
+    left: calc(50% - 90px + 24px);
+    top: calc(50% - 90px + 12px);
+  }
+
+  .ng-cover-wrap .ng-stage-cover {
+    width: 198px !important;
+    height: 198px !important;
+    border-radius: 26px;
+  }
+
+  .ng-now-title {
+    font-size: 23px;
+  }
+
+  .ng-actions {
+    margin-top: 12px;
+  }
+
+  .ng-invites-card {
+    padding-bottom: 16px;
+  }
+}
+
+/* ==========================================================================
+   移动端优先细节（<900px）
+   ========================================================================== */
+@media (max-width: 899px) {
+  /* iOS 聚焦输入框字号不足 16px 会自动放大页面，这里统一到 16px */
+  .ng-entry-wrap .nj-input,
+  .ng-chat-composer input,
+  .ng-search input {
+    font-size: 16px;
+  }
+
+  .ng-head-back {
+    width: 40px;
+    height: 40px;
+  }
+
+  .ng-code-chip {
+    height: 28px;
+    padding: 0 9px;
+  }
+
+  .ng-invite-btn {
+    height: 40px;
+    padding: 0 14px;
+  }
+
+  /* 抽屉关闭时不可见、不响应触摸，避免误触与读屏聚焦 */
+  .ng-side {
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 0.3s cubic-bezier(0.2, 0.85, 0.25, 1), visibility 0s linear 0.3s;
+  }
+
+  .ng-side.open {
+    visibility: visible;
+    pointer-events: auto;
+    transition: transform 0.3s cubic-bezier(0.2, 0.85, 0.25, 1), visibility 0s;
+  }
+
+  .ng-side-head {
+    position: relative;
+    padding: 16px 10px 10px 12px;
+  }
+
+  .ng-side-head::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 6px;
+    width: 38px;
+    height: 4px;
+    margin-left: -19px;
+    border-radius: 999px;
+    background: #e4e0db;
+  }
+
+  .ng-side-tabs button {
+    height: 38px;
+    padding: 0 13px;
+    gap: 6px;
+  }
+
+  .ng-sheet-close {
+    width: 38px;
+    height: 38px;
+  }
+
+  .ng-chat-composer input {
+    height: 44px;
+  }
+
+  .ng-send-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .ng-search {
+    height: 44px;
+  }
+
+  .ng-search-btn {
+    height: 34px;
+  }
+
+  .ng-chip-row button {
+    height: 34px;
+    padding: 0 14px;
+  }
+
+  .ng-add-btn {
+    height: 36px;
+    min-width: 62px;
+    padding: 0 14px;
+    font-size: 13px;
+  }
+
+  .ng-remove-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .ng-song-row {
+    padding: 8px 4px;
+    gap: 11px;
+  }
+
+  .ng-queue-row {
+    padding: 7px 4px;
+  }
+
+  .ng-friend-row {
+    padding: 10px 12px;
+    min-height: 56px;
+  }
+
+  .ng-invite-line .ng-btn-sm {
+    height: 36px;
+    padding: 0 14px;
+  }
+
+  .ng-btn-sm {
+    height: 36px;
+    padding: 0 14px;
+  }
+
+  /* 触摸按压反馈 */
+  .ng-song-row:active,
+  .ng-queue-row:active,
+  .ng-friend-row:not(:disabled):active {
+    background: #f3f1ee;
+  }
+
+  .ng-skip-btn:active:not(:disabled),
+  .ng-btn-sm:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .ng-mobile-dock button {
+    min-height: 50px;
+  }
+
+  .ng-room {
+    overscroll-behavior: none;
+  }
+
+  .ng-stage {
+    padding: 18px 16px;
+  }
+
+  .ng-cover-wrap {
+    width: 198px;
+    height: 198px;
+  }
+
+  .ng-cover-wrap .ng-vinyl {
+    width: 180px;
+    height: 180px;
+    left: calc(50% - 90px + 24px);
+    top: calc(50% - 90px + 12px);
+  }
+
+  .ng-cover-wrap .ng-stage-cover {
+    width: 198px !important;
+    height: 198px !important;
+    border-radius: 26px;
+  }
+
+  .ng-now-title {
+    font-size: 23px;
+  }
+
+  .ng-actions {
+    margin-top: 12px;
+  }
+
+  .ng-invites-card {
+    padding-bottom: 16px;
+  }
+}
+
+/* ==========================================================================
+   小屏细节
+   ========================================================================== */
+@media (max-width: 620px) {
+  .ng-entry-hero {
+    padding: 22px 18px 24px;
+  }
+
+  .ng-hero-copy {
+    max-width: none;
+    padding-right: 44px;
+  }
+
+  .ng-hero-copy h2 {
+    font-size: 22px;
+  }
+
+  .ng-hero-copy > p {
+    padding-right: 0;
+  }
+
+  .ng-hero-art {
+    right: -26px;
+    bottom: -34px;
+    width: 164px;
+    height: 164px;
+    opacity: 0.9;
+  }
+
+  .ng-hero-vinyl {
+    width: 138px;
+    height: 138px;
+  }
+
+  .ng-hero-vinyl span {
+    width: 46px;
+    height: 46px;
+    margin: -23px 0 0 -23px;
+  }
+
+  .ng-hero-disc {
+    right: 42px;
+    bottom: 34px;
+    width: 54px;
+    height: 54px;
+    border-radius: 16px;
+  }
+
+  .ng-hero-note {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .ng-members {
+    display: none;
+  }
+
+  .ng-entry-grid {
+    gap: 12px;
+  }
+
+  .ng-card {
+    padding: 16px;
+  }
+
+  .ng-invites-card {
+    padding: 14px 16px 16px;
+  }
+
+  .ng-slogan {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 440px) {
+  .ng-invite-btn {
+    width: 40px;
+    padding: 0;
+  }
+
+  .ng-invite-btn span {
+    display: none;
+  }
+
+  .ng-room-title strong {
+    font-size: 14px;
+  }
+
+  .ng-stage {
+    padding: 18px 14px 16px;
+    border-radius: 22px;
+  }
+
+  .ng-cover-wrap {
+    width: 176px;
+    height: 176px;
+  }
+
+  .ng-cover-wrap .ng-vinyl {
+    width: 158px;
+    height: 158px;
+    left: calc(50% - 79px + 22px);
+    top: calc(50% - 79px + 12px);
+  }
+
+  .ng-cover-wrap .ng-stage-cover {
+    width: 176px !important;
+    height: 176px !important;
+    border-radius: 24px;
+  }
+
+  .ng-now-title {
+    font-size: 21px;
+  }
+
+  .ng-lyrics {
+    padding: 18px 16px 0;
+  }
+}
+
+/* ---------- 短屏手机（如 360×640、iPhone SE） ---------- */
+@media (max-width: 899px) and (max-height: 700px) {
+  .ng-cover-wrap {
+    width: 168px;
+    height: 168px;
+  }
+
+  .ng-cover-wrap .ng-vinyl {
+    width: 152px;
+    height: 152px;
+    left: calc(50% - 76px + 20px);
+    top: calc(50% - 76px + 10px);
+  }
+
+  .ng-cover-wrap .ng-stage-cover {
+    width: 168px !important;
+    height: 168px !important;
+    border-radius: 22px;
+  }
+
+  .ng-stage {
+    gap: 12px;
+    padding: 14px 14px 16px;
+  }
+
+  .ng-now-title {
+    font-size: 21px;
+  }
+
+  .ng-actions {
+    margin-top: 10px;
+  }
+
+  .ng-lyrics {
+    height: clamp(190px, 36dvh, 300px);
+  }
+
+  .ng-lyrics-empty {
+    min-height: 190px;
+  }
+}
+
+/* ---------- 手机横屏：主舞台左右排布，节省纵向空间 ---------- */
+@media (max-width: 899px) and (orientation: landscape) and (max-height: 500px) {
+  .ng-stage {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 22px;
+    text-align: left;
+  }
+
+  .ng-cover-wrap {
+    margin: 0;
+  }
+
+  .ng-now {
+    align-items: flex-start;
+  }
+
+  .ng-now-top {
+    justify-content: flex-start;
+  }
+
+  .ng-requested {
+    align-self: flex-start;
+  }
+
+  .ng-actions {
+    justify-content: flex-start;
+  }
+
+  .ng-skip-hint {
+    text-align: left;
+  }
+}
+
+/* ---------- 短屏手机（如 360×640、iPhone SE） ---------- */
+@media (max-width: 899px) and (max-height: 700px) {
+  .ng-cover-wrap {
+    width: 168px;
+    height: 168px;
+  }
+
+  .ng-cover-wrap .ng-vinyl {
+    width: 152px;
+    height: 152px;
+    left: calc(50% - 76px + 20px);
+    top: calc(50% - 76px + 10px);
+  }
+
+  .ng-cover-wrap .ng-stage-cover {
+    width: 168px !important;
+    height: 168px !important;
+    border-radius: 22px;
+  }
+
+  .ng-stage {
+    gap: 12px;
+    padding: 14px 14px 16px;
+  }
+
+  .ng-now-title {
+    font-size: 21px;
+  }
+
+  .ng-actions {
+    margin-top: 10px;
+  }
+
+  .ng-lyrics {
+    height: clamp(190px, 36dvh, 300px);
+  }
+
+  .ng-lyrics-empty {
+    min-height: 190px;
+  }
+}
+
+/* ---------- 手机横屏：主舞台左右排布，节省纵向空间 ---------- */
+@media (max-width: 899px) and (orientation: landscape) and (max-height: 500px) {
+  .ng-stage {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 22px;
+    text-align: left;
+  }
+
+  .ng-cover-wrap {
+    margin: 0;
+  }
+
+  .ng-now {
+    align-items: flex-start;
+  }
+
+  .ng-now-top {
+    justify-content: flex-start;
+  }
+
+  .ng-requested {
+    align-self: flex-start;
+  }
+
+  .ng-actions {
+    justify-content: flex-start;
+  }
+
+  .ng-skip-hint {
+    text-align: left;
+  }
+}
+
+/* ==========================================================================
+   桌面端：入口页让出左侧导航；房间页常驻右侧栏
+   ========================================================================== */
+@media (min-width: 900px) {
+  .ng-page:not(.ng-in-room) {
+    padding-left: 218px;
+  }
+
+  .ng-entry-wrap {
+    max-width: 960px;
+  }
+
+  .ng-entry-head {
+    margin-bottom: 22px;
+  }
+
+  .ng-entry-hero {
+    padding: 34px 38px;
+    min-height: 296px;
+    display: flex;
+    align-items: center;
+  }
+
+  .ng-hero-copy {
+    max-width: 540px;
+  }
+
+  .ng-hero-copy h2 {
+    font-size: 34px;
+    margin-bottom: 12px;
+  }
+
+  .ng-hero-copy > p {
+    font-size: 14.5px;
+  }
+
+  .ng-hero-art {
+    right: 26px;
+    bottom: -18px;
+    width: 280px;
+    height: 280px;
+  }
+
+  .ng-hero-vinyl {
+    width: 236px;
+    height: 236px;
+  }
+
+  .ng-hero-vinyl span {
+    width: 76px;
+    height: 76px;
+    margin: -38px 0 0 -38px;
+  }
+
+  .ng-hero-disc {
+    right: 76px;
+    bottom: 66px;
+    width: 96px;
+    height: 96px;
+    border-radius: 28px;
+  }
+
+  .ng-hero-note.note-a {
+    top: 24px;
+    left: 30px;
+  }
+
+  .ng-entry-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 16px;
+    margin-top: 18px;
+  }
+
+  .ng-card {
+    padding: 22px 22px 20px;
+  }
+
+  .ng-invites-card {
+    margin-top: 18px;
+    padding: 18px 22px 20px;
+  }
+}
+
+@media (min-width: 960px) {
+  .ng-room-head {
+    padding: 12px 22px;
+  }
+
+  .ng-room-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 356px;
+  }
+
+  .ng-main {
+    align-items: center;
+    padding: 22px 24px;
+    gap: 16px;
+    overflow-y: auto;
+  }
+
+  .ng-main > * {
+    width: 100%;
+    max-width: 840px;
+  }
+
+  .ng-side {
+    position: relative;
+    left: auto;
+    right: auto;
+    bottom: auto;
+    z-index: auto;
+    width: auto;
+    height: auto;
+    max-height: none;
+    padding-bottom: 0;
+    border-radius: 0;
+    border-left: 1px solid rgba(28, 28, 28, 0.07);
+    background: rgba(255, 255, 255, 0.86);
+    box-shadow: none;
+    transform: none;
+    transition: none;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+
+  .ng-side-backdrop,
+  .ng-mobile-dock,
+  .ng-side-head .ng-sheet-close {
+    display: none;
+  }
+
+  .ng-side-head {
+    padding: 14px 16px 12px;
+  }
+
+  .ng-side-panel.ng-library-panel,
+  .ng-side-panel.ng-queue-panel {
+    padding: 14px 16px 20px;
+  }
+
+  .ng-chat-list {
+    padding: 16px 16px 8px;
+  }
+
+  .ng-stage {
+    padding: 26px 30px;
+  }
+
+  .ng-lyrics {
+    height: clamp(260px, 44dvh, 460px);
+  }
+}
+
+@media (min-width: 1200px) {
+  .ng-room-body {
+    grid-template-columns: minmax(0, 1fr) 392px;
+  }
+
+  .ng-main {
+    padding: 26px 32px;
+  }
+
+  /* 宽屏时主舞台左右排布：封面在左，曲目信息在右 */
+  .ng-stage {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 32px;
+    text-align: left;
+    padding: 28px 34px;
+  }
+
+  .ng-cover-wrap {
+    margin: 0;
+  }
+
+  .ng-now {
+    align-items: flex-start;
+  }
+
+  .ng-now-top {
+    justify-content: flex-start;
+  }
+
+  .ng-now-title {
+    font-size: 27px;
+  }
+
+  .ng-requested {
+    align-self: flex-start;
+  }
+
+  .ng-actions {
+    justify-content: flex-start;
+  }
+
+  .ng-skip-hint {
+    text-align: left;
+  }
+}
+
+/* ==========================================================================
+   减少动态效果
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  .ng-hero-vinyl,
+  .ng-hero-disc,
+  .ng-hero-note,
+  .ng-cover-wrap.spinning .ng-vinyl,
+  .ng-cover-wrap.spinning .ng-stage-cover,
+  .ng-eq.on i,
+  .ng-unlock-btn,
+  .ng-skip-btn.busy {
+    animation: none !important;
+  }
+
+  .ng-side {
+    transition: none;
+  }
+}

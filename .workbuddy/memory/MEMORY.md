@@ -10,6 +10,7 @@
 - 访客进入：登录页「以访客身份进入」→ `POST /api/auth/guest`（`guestService.ts`）创建 `guest_`+6 位临时账号、昵称「访客NNNN」、随机口令占位；不能上传/更换头像（接口 403 + 「我的」页隐藏入口），不能密码登录，不占正式名册名额；退出即删，闲置 24 小时自动清理（启动时 + 每 30 分钟），同时在线上限 80。管理后台 `/admin` 有「允许访客进入」开关（`AppSetting` 表 key `guest_entry_enabled`，`settingsService.ts` 缓存 + `GET /api/auth/config` 给登录页）：关闭后登录页隐藏入口、`POST /api/auth/guest` 403、`resolveSessionUser` 把访客视为未登录（全部接口/SSE 401）并清理所有访客账号。
 - 管理后台 `/admin`（独立会话，不在导航）：概览（不含访客）、用户搜索/停用/恢复/重置口令/删除、「快速创建账户」（昵称/账号/口令可选，留空自动生成，创建后展示一次性账号+口令）、访客标记徽章、邀请口令批量生成/收回/清理、改密码；防爆破按 IP 与全局锁定；登录页有剩余次数、`mm:ss` 倒计时、显示密码、失败诊断（长度/空白/字符码）。
 - 奶家争霸（2026-12-30 晚）：游戏页移除「会客厅」入口与右下角悬浮账号栏（`AuthBar.vue` 已删）；房间准备阶段新增「备战闲谈」聊天面板（手机/桌面自适应），准备阶段聊天带入对局；房间数据内存为准 + 写库防抖，聊天只存内存并走 SSE `chat` 增量事件；对局结束立即删库、广播 `closed`，内存留 3 分钟供看结算；全员离开/房主结束/闲置过期即销毁内存、SSE 与库记录；对局中退出视为退出争夺避免卡局；底栏「结束回合/锁定部署」与部署区「跳过回合/锁定部署」点击后先弹确认框（`confirm-submit`：无部署为“结束回合？”，有部署为“锁定部署？”并提示消耗/作废行动点），确认后才提交，取消保留草稿。
+- 奶歌（2026-12-30 深夜，收录在趣物 `/fun` → `/song`）：多人在线听歌房。建房间 / 5 位邀请码 / 互关好友邀请（实时 SSE、10 分钟 TTL）；内存房间（≤80 间、20 人）在 `songService.ts`，用户级 SSE `/api/songs/events`；播放按服务器时钟对齐（`/api/songs/ping` 估时偏 + rAF 进度 + `<audio>` 漂移 >0.32s 重定位），浏览器拦截自动播放时显示「待开启声音 / 点击开启声音」；切歌为在线人数半数投票（可撤票，离线票剔除）；聊天 / 点歌 / 队列 / 滚动歌词；曲库 = 网易云公开接口（服务端代理搜索、LRC 歌词、`/api/songs/stream/:id` 透传 Range，不落盘，VIP/版权受限不可播）+ 6 首脚本合成原创伴奏（`npm run songs:build`，生成 `web/public/assets/music/naige/*.mp3` 与 `server/src/data/songCatalog.ts`）。手机端优先：底部 Dock + 底部抽屉（聊天/点歌/队列）、输入框 ≥16px 防 iOS 放大、触控目标加大、短屏与横屏适配；桌面 ≥960px 右侧常驻侧栏。验证：`typecheck`、`npm test`（17 项）、`npm run build` 通过；本地 4188 三用户桌面 e2e + 移动端专项（390×844 / 360×640 / 320×568 / 横屏 844×390，含自动播放拦截解锁路径）全部通过、控制台无报错、三端网易云流 206，测试访客/房间已清理。
 - 本地：Express 4173 + Vite 5173；MySQL `127.0.0.1:3306/naijia_world`；`server/.env` 在本机（gitignore，勿提交）。近期 schema 变更：`User.nickname`、`User.isGuest`、`AppSetting` 表（都已 `db:push`，别的环境升级也要跑一次）。
 - 线上服务器（2026-12-30 晚已部署成功）：阿里云轻量 印度尼西亚（雅加达）Ubuntu 24.04，实例 `782cab565a654b5589ec98ce470ef8e5`（名称 Ubuntu-toap），公网 `147.139.195.64`、私有 `172.19.0.52`，到期 2027-01-30；本机 SSH 公钥 `~/.ssh/id_rsa` 已绑定该实例，可免密 root 登录。部署用 `scripts/deploy-server.sh`（Node22/MySQL8/Nginx、建库、随机 `.env`、systemd `naijia-world`、Nginx 反代含 SSE、<2G 自动 2G swap）；代码在 `/opt/naijia-world`，运行用户 `naijia`，监听 `127.0.0.1:4173`，对外 80。访问 `http://147.139.195.64/`（已验证 `/api/health`、`/`、`/login`、`/register`、`/admin` 200，访客创建→退出即删正常）。管理员账号现为 `admin`（用户自设口令，口令不入文档/日志），初始默认 `mrsk` 已删除；改密可 SSH 终端 `cd /opt/naijia-world && npm run admin -- reset-password`。域名 `milkhome.site` 尚未解析到此 IP；解析后跑 `DOMAIN=milkhome.site EMAIL=... bash /opt/naijia-world/scripts/deploy-server.sh` 可自动 HTTPS。更新代码重跑同一脚本即可。
 - 部署（2026-12-30 晚）：根目录 `Dockerfile` 已改为新栈（`npm ci` + 构建 + `server/docker-entrypoint.sh` 启动前 `prisma db push`），`.dockerignore` 排除旧零依赖文件与 `.env`/存储/构建产物，`render.yaml` 同步更新，`DEPLOYMENT.md` 重写。Back4App Containers 部署必须额外提供公网 MySQL（`DATABASE_URL`）与 ≥32 位 `SESSION_SECRET`，面板 Port 手动填 `4173`；之前部署失败是因为根 Dockerfile 还是旧版（`USER node` 写不了 `/app/data` 且缺少数据库）。
@@ -17,7 +18,7 @@
 
 ## 用户与协作偏好
 - 用中文、直接给结论与操作步骤；改动后说明验证结果，不夸大、不藏问题。
-- 喜欢简洁白色风格，手机优先再适配桌面；游戏页保持原中世纪风格。
+- 喜欢简洁白色风格，**网站主要面向手机端（用户 2026-12-30 深夜特别强调：手机端一定要做好）**：新功能/页面必须在 390×844、360×640、320×568 与手机横屏下过一遍（触控目标、无横向溢出、输入框 ≥16px、抽屉/弹层不遮挡、键盘与安全区），再适配桌面；游戏页保持原中世纪风格。
 - 反感“临时口令/占位密码”干扰：管理员密码只用用户本人在终端设定的那一串。
 - 希望每个新会话都能接上之前的工作（靠本文件 + 日志 + git 历史）；收尾要提交 git。
 
@@ -27,18 +28,19 @@
 - 管理员忘记密码：请用户自己终端运行 `npm run admin -- reset-password`（不要经手密码）。
 - 改表结构：`npm run db:push`（线上/别的机器升级也要先跑一次）。
 - 聊天问题看 `server/src/services/socialService.ts` 与 `web/src/stores/chat.ts`；管理登录问题看 `server/src/lib/adminGuard.ts` 与 `server/src/routes/admin.ts`。
+- 奶歌问题看 `server/src/services/songService.ts`、`neteaseService.ts`、`web/src/pages/SongPage.vue`、`web/src/styles/song.css`；改内置曲目后 `npm run songs:build`（会重写 catalog 与 MP3）。
 - 验收后清数据：删测试 `User`（级联群/好友/消息）、删测试 `GameRoom`、`invite revoke` 未用口令 + `invite prune`。
 
 ## 已知遗留 / 下一步
 - 腾讯云 `43.139.191.225` 上仍是旧零依赖版本（systemd `naijia-world`，`127.0.0.1:4173`）；迁到新栈需在服务器装 MySQL 8 / Node 22、`npm install`、`db:push`、`npm run build`、改 systemd 启动为 `npm start`。
 - 域名 `milkhome.site` 备案中，80/443 未开；之后用 Caddy 反代 `127.0.0.1:4173` 并配 HTTPS。
-- 正在输入状态、管理登录限速存在进程内存，多实例部署前要换共享存储。
+- 正在输入状态、管理登录限速、奶歌房间/歌曲缓存存在进程内存，多实例部署前要换共享存储；网易云接口为非官方公开 API，随时可能变动或失效。
 - GitHub 访问已恢复（2026-12-30 晚 `git ls-remote` 与 push 均成功），本地与 origin/main 已同步。
 - 根目录旧版 `server.mjs / src / public` 仍保留可运行但不再开发。
 
 ## 固定规则
 - **口令绝不经我手**：工具链会把疑似口令字面量替换成占位串，写入/校验的都不是用户真实口令。不生成、不重置、不核对用户/管理员密码，不展示任何明文；管理员重置由用户终端执行 `npm run admin -- reset-password`。
-- 管理员账号固定 `mrsk`，密码由用户自行设定，源码不放明文。
+- 管理员账号：源码首次初始化默认 `mrsk`（README 有记），线上已于 2026-12-30 改为 `admin`（用户自设口令，不入文档/日志）。
 - 视觉一律简洁白色主题（`web/src/styles/app.css` 的 `app-body` 体系），除非用户明确要求；桌面断点 900px。
 - 测试产生的账号/群/房间/未用邀请口令要清干净，不留脏数据。
 - 每次实质改动收尾：更新 README 相关章节 → 追加当天 `.workbuddy/memory/YYYY-MM-DD.md` → `npm run typecheck && npm test` → `git` 提交（格式见 AGENTS.md）；推送远端先征得同意。

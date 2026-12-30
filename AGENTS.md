@@ -30,22 +30,23 @@
   - `web/`：Vue 3.5 + Vite 6 + TypeScript + Vue Router 4 + Pinia 2
   - `scripts/`：验收与运维脚本（`e2e.mjs`、`build-fonts.mjs`、`invite.mjs` 等）
 - **旧实现**：仓库根部的 `server.mjs`、`src/`、`public/`、若干 `.html` 是重构前零依赖版本，**仍在仓库中但已不参与新启动链路**，不要往里加新功能；`web/public/assets/` 里保留了它们复用过来的字体、美术与序章视频。
-- 路由：`/` 首页、`/fun` 趣物、`/chat` 聊天、`/me` 我的（四个 Tab），`/game` 游戏页，`/login`、`/register`，`/admin` 管理后台（独立入口，不在导航里）。旧地址 `/social`、`/social.html`、`/game.html` 等重定向到新路由。
+- 路由：`/` 首页、`/fun` 趣物、`/chat` 聊天、`/me` 我的（四个 Tab），`/game` 游戏页，`/song` 奶歌（一起听歌，收录在趣物页），`/login`、`/register`，`/admin` 管理后台（独立入口，不在导航里）。旧地址 `/social`、`/social.html`、`/game.html`、`/song.html` 等重定向到新路由。
 
 ## 目录速查
 
 | 位置 | 内容 |
 |---|---|
 | `server/src/app.ts` / `index.ts` | Express 装配、静态托管 `web/dist`、错误处理 / 启动、20s 心跳与清理定时器 |
-| `server/src/routes/` | `auth.ts`、`rooms.ts`、`social.ts`、`admin.ts` |
-| `server/src/services/` | `authService` 账号（username 登录）/ 昵称（nickname 展示）与会话、`guestService` 访客进入（临时账号 `User.isGuest`）/退出清理/闲置 24 小时过期清理/关闭入口全量清理、`settingsService` 站点开关（`AppSetting` 表，`guest_entry_enabled`，内存缓存）、`inviteService` 邀请口令、`roomService` 房间与对局、`socialService` 好友/群/消息/SSE/输入中/已读、`adminService` 管理后台 |
+| `server/src/routes/` | `auth.ts`、`rooms.ts`、`social.ts`、`songs.ts`（奶歌：搜索 / 歌词 / 音频代理 / SSE / 房间动作）、`admin.ts` |
+| `server/src/services/` | `authService` 账号（username 登录）/ 昵称（nickname 展示）与会话、`guestService` 访客进入（临时账号 `User.isGuest`）/退出清理/闲置 24 小时过期清理/关闭入口全量清理、`settingsService` 站点开关（`AppSetting` 表，`guest_entry_enabled`，内存缓存）、`inviteService` 邀请口令、`roomService` 房间与对局、`socialService` 好友/群/消息/SSE/输入中/已读、`songService` 奶歌内存房间 / 队列 / 投票 / 聊天 / SSE、`neteaseService` 网易云搜索 / 歌词 / 外链解析与缓存、`adminService` 管理后台 |
 | `server/src/lib/` | `adminGuard` 管理员登录限速、`rateLimit`、`errors`（`HttpError` 带可选 `details`） |
 | `server/src/cli/` | `invite.ts`、`admin.ts`（维护 CLI） |
+| `server/src/data/songCatalog.ts` | 由 `npm run songs:build` 自动生成的奶歌内置 6 首曲目（歌词、调色板、时长、音频路径） |
 | `server/prisma/schema.prisma` | 全部数据模型 |
-| `web/src/pages/` | `HomePage` `FunPage` `ChatPage` `MePage` `GamePage` `LoginPage` `RegisterPage` `AdminPage` |
-| `web/src/components/` | `TabBar` `AppIcon` `AppAvatar` `CgOverlay` 等通用组件 |
+| `web/src/pages/` | `HomePage` `FunPage` `ChatPage` `MePage` `GamePage` `SongPage`（奶歌）`LoginPage` `RegisterPage` `AdminPage` |
+| `web/src/components/` | `TabBar` `AppIcon` `AppAvatar` `CgOverlay` `SongCover`（奶歌曲目封面 / 调色板占位）等通用组件 |
 | `web/src/stores/` | `auth.ts`（登录态）、`chat.ts`（社交快照 + SSE） |
-| `web/src/styles/` | `app.css`（白色主题设计系统与 Tab/聊天/游戏外壳）、`auth.css`、`admin.css`、`game.css`、`cg.css` 等 |
+| `web/src/styles/` | `app.css`（白色主题设计系统与 Tab/聊天/游戏外壳）、`song.css`（奶歌入口 / 房间 / 抽屉 / 桌面侧栏）、`auth.css`、`admin.css`、`game.css`、`cg.css` 等 |
 | `web/src/legacy/` | 从旧版抽出的游戏交互脚本（供 `GamePage.vue` 按需动态 import） |
 | `docs/screenshots/` | README 配图与验收截图（`e2e-*.png` 由 E2E 脚本生成） |
 | `.runtime/` | 临时脚本与临时输出（已 gitignore），可以放心放一次性验证脚本 |
@@ -78,7 +79,7 @@ $env:E2E_BASE='http://127.0.0.1:4173'; $env:E2E_TOKEN='XXXX-XXXX-XXXX-XXXX'; npm
    - 不要用命令/脚本生成、重置、核对用户或管理员口令；不要要求用户把密码发给我。
    - 管理员口令重置交给用户在自己终端执行 `npm run admin -- reset-password`（隐藏回显 + 两次确认）；用户登录口令由用户在 `/register`、`/admin` 页面自己输入。
    - 日志、README、提交信息里不出现任何明文口令；需要排查登录失败时用页面上的「登录诊断」（长度、空白、字符码，不含明文）。
-2. **视觉主题**：四个 Tab 页、登录/注册页、`/admin` 统一为**简洁白色主题**（浅白底 `#f5f5f2`、白色圆角卡片、主色 `#b4622d`、系统字体、胶囊按钮），设计变量与通用类集中在 `web/src/styles/app.css` 的 `body.app-body` 作用域内；手机端底部 4 栏导航，≥900px 自动变左侧 218px 侧栏。`/game` 保留中世纪手抄本风格（`.cg-theme` / `game.css`）。`App.vue` 按路由切换 `body` 的 `app-body` / `auth-body` 类，新增页面别忘了对应 `meta`（`tab` / `auth` / `public` / `admin`）。
+2. **视觉主题与手机优先**：四个 Tab 页、登录/注册页、`/admin`、奶歌统一为**简洁白色主题**（浅白底 `#f5f5f2`、白色圆角卡片、主色 `#b4622d`、系统字体、胶囊按钮），设计变量与通用类集中在 `web/src/styles/app.css` 的 `body.app-body` 作用域内；手机端底部 4 栏导航，≥900px 自动变左侧 218px 侧栏。**用户明确网站主要面向手机端：任何新页面/改动先在 390×844、360×640、320×568 与手机横屏下验过（无横向溢出、触控目标 ≥36–44px、输入框字号 ≥16px 防 iOS 聚焦放大、抽屉关闭不可误触），再适配桌面。** `/game` 保留中世纪手抄本风格（`.cg-theme` / `game.css`）。`App.vue` 按路由切换 `body` 的 `app-body` / `auth-body` 类，新增页面别忘了对应 `meta`（`tab` / `auth` / `public` / `admin`）。
 3. **`body.app-body a` 别写高优先级**：样式用 `:where(body.app-body) a` 或限定类名，否则会把卡片里按钮的文字颜色覆盖掉（踩过）。
 4. **聊天实时逻辑**在 `server/src/services/socialService.ts` + `web/src/stores/chat.ts`：SSE `/api/social/events` 推 `update` / `typing`；正在输入为进程内 Map（TTL 4.5s，发消息即清），**多实例部署需改共享存储**；已读回执复用 `ChatRead` 表，仅私聊显示、群聊恒为 `false`。
 5. **访客模式**：`POST /api/auth/guest` 免注册创建 `User.isGuest=true` 的临时账号（`guest_xxxxxx`，昵称「访客NNNN」），不能上传/更换头像（`POST /api/social/profile` 带 `avatarData`/`avatar` 直接 403），不占名册上限、不能用密码登录；退出登录即删除账号，闲置 24 小时由 `cleanStaleGuests` 清理（启动时 + 每 30 分钟）。管理后台开关「允许访客进入」存 `AppSetting` 表（`guest_entry_enabled`，`settingsService.ts` 带进程缓存），默认开启；`GET /api/auth/config` 公开给登录页；关闭后 `POST /api/auth/guest` 403、`resolveSessionUser` 对访客一律返回 null（所有需登录接口/SSE 401）、`updateAdminSettings` 会 `deleteAllGuests` 并断开其社交 SSE——改这块要保持三条防线同时生效，别留绕过入口。
@@ -86,7 +87,8 @@ $env:E2E_BASE='http://127.0.0.1:4173'; $env:E2E_TOKEN='XXXX-XXXX-XXXX-XXXX'; npm
 6. **测试数据要清干净**：用测试账号注册会消耗邀请口令、建房间/群/消息。收尾前删测试 `User`（会级联群/好友/消息）、删测试 `GameRoom`、`revoke` 未用口令并 `prune`，别把脏数据留在用户的真实库里。
 7. **房间生命周期与性能**（`server/src/services/roomService.ts` + `web/src/legacy/game.js`）：房间以内存为准，写库 350ms 防抖 + 串行写队列；聊天只存内存（最多 80 条）且只推 SSE `chat` 增量事件；对局结束立即删库并广播 `closed`，内存保留 3 分钟供看结算；全员离开 / 房主 `destroy` / 闲置过期都会销毁内存、SSE 与数据库记录。前端聊天走增量追加而非整页重绘，大厅输入草稿在重绘后保留。游戏页不再有会客厅入口与悬浮账号栏（`AuthBar` 已删除）。底栏/部署区的结束回合与锁定部署（`data-action="submit-orders"`）不会直接提交，而是先打开 `confirm-submit` 确认框（`openConfirmSubmitModal`），确认（`confirm-submit-orders`）后才调用 `/submit`，取消保留草稿。
 8. `server` 与 `web` 的类型检查是严格的；改完代码至少跑 `npm run typecheck`，涉及界面跑 `npm run build -w web`，提交前跑 `npm test`。不要把 `server/.env`、`server/dist`、`web/dist`、`server/storage`、`.runtime/`、`data/` 之类提交进仓库。
-9. **Docker / Back4App 部署**：根目录 `Dockerfile` 按新栈构建（`npm ci` → `prisma generate` → `npm run build`），入口 `server/docker-entrypoint.sh` 先 `prisma db push`（`npm run db:deploy`）再启动；容器需要外部 MySQL（`DATABASE_URL`）与 ≥32 位 `SESSION_SECRET`，Back4App 面板端口要手动填 `4173`。旧零依赖版 `server.mjs/src/public` 已被 `.dockerignore` 排除，不要再拿旧 Dockerfile 思路部署。详见 `DEPLOYMENT.md`。
+9. **奶歌（`/song`）**（`server/src/services/songService.ts` + `neteaseService.ts` + `routes/songs.ts` + `web/src/pages/SongPage.vue` + `styles/song.css`）：房间 / 队列 / 投票 / 聊天全在进程内存，SSE 用户级总线 `/api/songs/events`（`room`/`chat`/`state`/`closed`/`invite`/`hello`，25s 心跳）；在线判定 = SSE 连接存在或 10s 内 API 活跃，切歌阈值 `ceil(在线人数/2)` 且离线票会被剔除；房间上限 80、每间 20 人、队列 40、每人待播 6、空房 20 分钟 / 闲置 6 小时回收。网易云搜索走 `music.163.com/api/cloudsearch/pc`、歌词 `api/song/lyric`、外链 `music.163.com/song/media/outer/url` 302 到 CDN（须 https），搜索/摘要/流地址均有内存缓存与 TTL，`fee` 为 1/4 或返回 404 的曲目视为不可播；音频流只经服务端 `/api/songs/stream/:songId` 代理并透传 Range，**不下载、不落盘**，只支持摘要存在且可播的外部曲目。内置 6 首用 `npm run songs:build` 生成（`scripts/naige-song-defs.mjs` 改词曲后重跑，会重写 `songCatalog.ts` 与 MP3；`lamejs` 仅 devDependency）。前端 `SongPage.vue` 是单大文件：单页 SSE、`/api/songs/ping` 估时偏并用 `requestAnimationFrame` 驱动进度、`<audio>` 按 `startedAt` 对齐（漂移 >0.32s 重定位）、自动播放被拦时显示「点击开启声音」（`audioBlocked`/`unlockAudio`）；房间页移动端是「底部 Dock + 底部抽屉」，桌面 ≥960px 右侧常驻侧栏。**层叠坑**：`.ng-room` 用 `isolation:isolate` + `.ng-room-bg{z-index:-1}`，`.ng-room-body` 不能带 z-index，否则抽屉会被困在低层被 Dock 盖住，或主体反过来盖住 Dock；`.ng-skip-btn.voted` 必须同时写 `:hover:not(:disabled)`，否则悬停样式会把白字变成白底。网易云接口非官方公开 API，可能随时变动或失效，不要把它当稳定 SLA。
+10. **Docker / Back4App 部署**：根目录 `Dockerfile` 按新栈构建（`npm ci` → `prisma generate` → `npm run build`），入口 `server/docker-entrypoint.sh` 先 `prisma db push`（`npm run db:deploy`）再启动；容器需要外部 MySQL（`DATABASE_URL`）与 ≥32 位 `SESSION_SECRET`，Back4App 面板端口要手动填 `4173`。旧零依赖版 `server.mjs/src/public` 已被 `.dockerignore` 排除，不要再拿旧 Dockerfile 思路部署。详见 `DEPLOYMENT.md`。
 
 ## Git 工作流
 

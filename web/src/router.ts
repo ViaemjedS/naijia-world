@@ -16,6 +16,12 @@ const routes: RouteRecordRaw[] = [
     meta: { tab: 'fun', title: '趣物 · 奶家世界' },
   },
   {
+    path: '/song',
+    name: 'song',
+    component: () => import('./pages/SongPage.vue'),
+    meta: { tab: 'fun', title: '奶歌 · 奶家世界' },
+  },
+  {
     path: '/chat',
     name: 'chat',
     component: () => import('./pages/ChatPage.vue'),
@@ -54,6 +60,7 @@ const routes: RouteRecordRaw[] = [
   // 兼容旧版地址
   { path: '/index.html', redirect: (to) => ({ path: '/', query: to.query, hash: to.hash }) },
   { path: '/game.html', redirect: (to) => ({ path: '/game', query: to.query, hash: to.hash }) },
+  { path: '/song.html', redirect: (to) => ({ path: '/song', query: to.query, hash: to.hash }) },
   { path: '/social', redirect: (to) => ({ path: '/chat', query: to.query, hash: to.hash }) },
   { path: '/social.html', redirect: (to) => ({ path: '/chat', query: to.query, hash: to.hash }) },
   { path: '/login.html', redirect: (to) => ({ path: '/login', query: to.query, hash: to.hash }) },

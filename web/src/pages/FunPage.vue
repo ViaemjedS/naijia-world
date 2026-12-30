@@ -50,6 +50,33 @@ function openCg(): void {
         </div>
       </article>
 
+      <article class="fun-card fun-card-naige">
+        <div class="fun-cover fun-cover-naige">
+          <div class="fun-naige-art" aria-hidden="true">
+            <span class="fun-naige-vinyl"></span>
+            <span class="fun-naige-disc"><AppIcon name="music" :size="28" /></span>
+            <span class="fun-naige-wave"><i></i><i></i><i></i><i></i><i></i></span>
+          </div>
+          <span class="fun-cover-tag">新上线 · 2–20 人一起听</span>
+          <span class="fun-cover-seal"><AppIcon name="music" :size="26" /></span>
+        </div>
+        <div class="fun-info">
+          <div class="fun-title-row">
+            <h2>奶歌</h2>
+            <span class="fun-kind">一起听歌 · 实时同步</span>
+          </div>
+          <p class="fun-desc">开一间听歌房，把邀请码或好友邀请发出去。网易云点歌与奶歌原创精选全房间同步播放，歌词跟着旋律滚动；想切歌要过半数人同意，边听边聊不冷场。</p>
+          <ul class="fun-tags">
+            <li>网易云点歌</li>
+            <li>半数同意切歌</li>
+            <li>滚动歌词 / 房间聊天</li>
+          </ul>
+          <div class="fun-actions">
+            <RouterLink to="/song" class="nj-btn nj-btn-primary"><AppIcon name="music" :size="17" /> 进入奶歌</RouterLink>
+          </div>
+        </div>
+      </article>
+
       <section class="fun-more" aria-label="更多趣物">
         <div class="fun-coming">
           <span class="fun-coming-ic"><AppIcon name="spark" :size="20" /></span>

@@ -8,6 +8,7 @@ import { authRouter } from './routes/auth.js';
 import { adminRouter } from './routes/admin.js';
 import { roomsRouter } from './routes/rooms.js';
 import { socialRouter } from './routes/social.js';
+import { songsRouter } from './routes/songs.js';
 
 export function createApp(): express.Express {
   const app = express();
@@ -24,6 +25,7 @@ export function createApp(): express.Express {
   app.use('/api/admin', adminRouter);
   app.use('/api/rooms', roomsRouter);
   app.use('/api/social', socialRouter);
+  app.use('/api/songs', songsRouter);
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: '接口不存在。' });
   });
@@ -45,6 +47,9 @@ export function createApp(): express.Express {
         if (/[/\\]assets[/\\].+-[A-Za-z0-9_-]{8}\.(?:js|css)$/.test(filePath)) {
           // Vite 输出的带内容哈希的分包：一年不可变缓存
           res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        } else if (/\.(?:mp3|m4a|ogg|wav)$/i.test(base)) {
+          // 奶歌内置音频：30 天缓存，支持 Range 拖动播放
+          res.setHeader('Cache-Control', 'public, max-age=2592000');
         } else if (/\.(?:woff2|mp4|webp|jpe?g|png|svg)$/i.test(base)) {
           // public/ 下原样拷贝的字体、视频、古画与图标：缓存 7 天
           res.setHeader('Cache-Control', 'public, max-age=604800');

@@ -18,10 +18,12 @@
     "test": "npm run test -w server",
     "build:fonts": "node scripts/build-fonts.mjs",
     "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
-    "e2e": "node scripts/e2e.mjs"
+    "e2e": "node scripts/e2e.mjs",
+    "songs:build": "node scripts/generate-naige-songs.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",
+    "lamejs": "^1.2.0",
     "playwright-core": "^1.66.1"
   }
 }

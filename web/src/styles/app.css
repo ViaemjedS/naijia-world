@@ -767,6 +767,85 @@ body.app-body button {
   color: #8c8c87;
 }
 
+/* ---------- 趣物 · 奶歌卡片 ---------- */
+.fun-card-naige { margin-top: 18px; }
+.fun-cover-naige {
+  background:
+    radial-gradient(75% 92% at 82% 16%, rgba(240, 165, 117, 0.55) 0%, transparent 62%),
+    radial-gradient(60% 72% at 4% 98%, rgba(180, 98, 45, 0.48) 0%, transparent 64%),
+    linear-gradient(135deg, #2c1d16 0%, #3c2519 46%, #221713 100%);
+}
+.fun-cover-naige::after { display: none; }
+.fun-naige-art {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.fun-naige-vinyl {
+  position: absolute;
+  right: 9%;
+  top: 12%;
+  height: 76%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    repeating-radial-gradient(circle at 50% 50%, #1b1b1b 0 3px, #292929 3px 6px),
+    #141414;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  animation: funNaigeSpin 26s linear infinite;
+}
+.fun-naige-disc {
+  position: absolute;
+  right: 18%;
+  top: 50%;
+  width: 21%;
+  aspect-ratio: 1;
+  transform: translateY(-50%);
+  border-radius: 26%;
+  display: grid;
+  place-items: center;
+  color: #5a2e18;
+  background: linear-gradient(145deg, #ffd9b8 0%, #f0a575 56%, #d97b52 100%);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+.fun-naige-disc svg {
+  width: 46%;
+  height: 46%;
+}
+.fun-naige-wave {
+  position: absolute;
+  left: 8%;
+  bottom: 22%;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 34px;
+}
+.fun-naige-wave i {
+  width: 4px;
+  height: 100%;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #ffe1c7 0%, #d98555 100%);
+  transform-origin: center bottom;
+  animation: funNaigeWave 1.15s ease-in-out infinite;
+}
+.fun-naige-wave i:nth-child(1) { animation-delay: 0s; }
+.fun-naige-wave i:nth-child(2) { animation-delay: 0.18s; }
+.fun-naige-wave i:nth-child(3) { animation-delay: 0.34s; }
+.fun-naige-wave i:nth-child(4) { animation-delay: 0.12s; }
+.fun-naige-wave i:nth-child(5) { animation-delay: 0.26s; }
+@keyframes funNaigeSpin {
+  to { transform: rotate(360deg); }
+}
+@keyframes funNaigeWave {
+  0%, 100% { transform: scaleY(0.34); }
+  50% { transform: scaleY(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fun-naige-vinyl,
+  .fun-naige-wave i { animation: none; }
+}
+
 /* ==========================================================================
    我的
    ========================================================================== */

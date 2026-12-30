@@ -57,6 +57,13 @@ model Admin {
   updatedAt DateTime @updatedAt
 }
 
+/// 站点开关等键值配置（如 guest_entry_enabled），持久化在数据库中
+model AppSetting {
+  key       String   @id @db.VarChar(64)
+  value     String   @db.VarChar(255)
+  updatedAt DateTime @updatedAt
+}
+
 model FriendPair {
   id        Int      @id @default(autoincrement())
   lowId     String   @db.VarChar(36)

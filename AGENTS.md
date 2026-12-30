@@ -38,7 +38,7 @@
 |---|---|
 | `server/src/app.ts` / `index.ts` | Express 装配、静态托管 `web/dist`、错误处理 / 启动、20s 心跳与清理定时器 |
 | `server/src/routes/` | `auth.ts`、`rooms.ts`、`social.ts`、`admin.ts` |
-| `server/src/services/` | `authService` 账号（username 登录）/ 昵称（nickname 展示）与会话、`guestService` 访客进入（临时账号 `User.isGuest`）/退出清理/闲置 24 小时过期清理、`inviteService` 邀请口令、`roomService` 房间与对局、`socialService` 好友/群/消息/SSE/输入中/已读、`adminService` 管理后台 |
+| `server/src/services/` | `authService` 账号（username 登录）/ 昵称（nickname 展示）与会话、`guestService` 访客进入（临时账号 `User.isGuest`）/退出清理/闲置 24 小时过期清理/关闭入口全量清理、`settingsService` 站点开关（`AppSetting` 表，`guest_entry_enabled`，内存缓存）、`inviteService` 邀请口令、`roomService` 房间与对局、`socialService` 好友/群/消息/SSE/输入中/已读、`adminService` 管理后台 |
 | `server/src/lib/` | `adminGuard` 管理员登录限速、`rateLimit`、`errors`（`HttpError` 带可选 `details`） |
 | `server/src/cli/` | `invite.ts`、`admin.ts`（维护 CLI） |
 | `server/prisma/schema.prisma` | 全部数据模型 |
@@ -81,7 +81,7 @@ $env:E2E_BASE='http://127.0.0.1:4173'; $env:E2E_TOKEN='XXXX-XXXX-XXXX-XXXX'; npm
 2. **视觉主题**：四个 Tab 页、登录/注册页、`/admin` 统一为**简洁白色主题**（浅白底 `#f5f5f2`、白色圆角卡片、主色 `#b4622d`、系统字体、胶囊按钮），设计变量与通用类集中在 `web/src/styles/app.css` 的 `body.app-body` 作用域内；手机端底部 4 栏导航，≥900px 自动变左侧 218px 侧栏。`/game` 保留中世纪手抄本风格（`.cg-theme` / `game.css`）。`App.vue` 按路由切换 `body` 的 `app-body` / `auth-body` 类，新增页面别忘了对应 `meta`（`tab` / `auth` / `public` / `admin`）。
 3. **`body.app-body a` 别写高优先级**：样式用 `:where(body.app-body) a` 或限定类名，否则会把卡片里按钮的文字颜色覆盖掉（踩过）。
 4. **聊天实时逻辑**在 `server/src/services/socialService.ts` + `web/src/stores/chat.ts`：SSE `/api/social/events` 推 `update` / `typing`；正在输入为进程内 Map（TTL 4.5s，发消息即清），**多实例部署需改共享存储**；已读回执复用 `ChatRead` 表，仅私聊显示、群聊恒为 `false`。
-5. **访客模式**：`POST /api/auth/guest` 免注册创建 `User.isGuest=true` 的临时账号（`guest_xxxxxx`，昵称「访客NNNN」），不能上传/更换头像（`POST /api/social/profile` 带 `avatarData`/`avatar` 直接 403），不占名册上限、不能用密码登录；退出登录即删除账号，闲置 24 小时由 `cleanStaleGuests` 清理（启动时 + 每 30 分钟）。改这块注意别让访客绕过头像限制或无限堆积。
+5. **访客模式**：`POST /api/auth/guest` 免注册创建 `User.isGuest=true` 的临时账号（`guest_xxxxxx`，昵称「访客NNNN」），不能上传/更换头像（`POST /api/social/profile` 带 `avatarData`/`avatar` 直接 403），不占名册上限、不能用密码登录；退出登录即删除账号，闲置 24 小时由 `cleanStaleGuests` 清理（启动时 + 每 30 分钟）。管理后台开关「允许访客进入」存 `AppSetting` 表（`guest_entry_enabled`，`settingsService.ts` 带进程缓存），默认开启；`GET /api/auth/config` 公开给登录页；关闭后 `POST /api/auth/guest` 403、`resolveSessionUser` 对访客一律返回 null（所有需登录接口/SSE 401）、`updateAdminSettings` 会 `deleteAllGuests` 并断开其社交 SSE——改这块要保持三条防线同时生效，别留绕过入口。
 6. **管理后台**：`/api/admin/*` 用独立 Cookie `nj_admin`（HttpOnly + SameSite=Strict + Path=/api/admin + 8h，签名含口令指纹，改密即失效），写操作必须带 `x-admin-request: 1` 且校验 `Origin`；登录按 IP 5 次/10 分钟锁 15 分钟、全局 10 次/30 分钟锁 30 分钟（进程内，重启清零）。改管理接口时别把这些防护拆掉。
 6. **测试数据要清干净**：用测试账号注册会消耗邀请口令、建房间/群/消息。收尾前删测试 `User`（会级联群/好友/消息）、删测试 `GameRoom`、`revoke` 未用口令并 `prune`，别把脏数据留在用户的真实库里。
 7. **房间生命周期与性能**（`server/src/services/roomService.ts` + `web/src/legacy/game.js`）：房间以内存为准，写库 350ms 防抖 + 串行写队列；聊天只存内存（最多 80 条）且只推 SSE `chat` 增量事件；对局结束立即删库并广播 `closed`，内存保留 3 分钟供看结算；全员离开 / 房主 `destroy` / 闲置过期都会销毁内存、SSE 与数据库记录。前端聊天走增量追加而非整页重绘，大厅输入草稿在重绘后保留。游戏页不再有会客厅入口与悬浮账号栏（`AuthBar` 已删除）。

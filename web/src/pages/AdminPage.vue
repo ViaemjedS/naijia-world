@@ -293,6 +293,43 @@ async function loadStats(): Promise<void> {
   }
 }
 
+// ---------- 站点开关：访客进入 ----------
+const settings = ref<{ guestEnabled: boolean } | null>(null);
+const settingsBusy = ref(false);
+
+async function loadSettings(): Promise<void> {
+  try {
+    const data = await adminApi<{ guestEnabled: boolean }>('/api/admin/settings');
+    settings.value = { guestEnabled: data.guestEnabled === true };
+  } catch (error) {
+    notify(error instanceof Error ? error.message : '站点设置加载失败');
+  }
+}
+
+async function toggleGuestEntry(): Promise<void> {
+  if (!settings.value || settingsBusy.value) return;
+  const next = !settings.value.guestEnabled;
+  settingsBusy.value = true;
+  try {
+    const data = await adminApi<{ guestEnabled: boolean; removedGuests: number }>('/api/admin/settings', {
+      method: 'PUT',
+      body: { guestEnabled: next },
+    });
+    settings.value = { guestEnabled: data.guestEnabled === true };
+    notify(
+      data.guestEnabled
+        ? '已开启访客进入'
+        : `已关闭访客进入${data.removedGuests > 0 ? `，已清理 ${data.removedGuests} 个访客账号` : ''}`,
+    );
+    void loadStats();
+    if (tab.value === 'users') void loadUsers();
+  } catch (error) {
+    notify(error instanceof Error ? error.message : '设置保存失败');
+  } finally {
+    settingsBusy.value = false;
+  }
+}
+
 // ---------- 用户管理 ----------
 const userQuery = ref('');
 const userStatus = ref<UserStatusFilter>('all');
@@ -738,7 +775,7 @@ function copyAllCreated(): void {
 
 // ---------- 生命周期 ----------
 async function refreshAll(): Promise<void> {
-  await Promise.all([loadStats(), tab.value === 'users' ? loadUsers() : loadInvites()]);
+  await Promise.all([loadStats(), loadSettings(), tab.value === 'users' ? loadUsers() : loadInvites()]);
 }
 
 function onKeydown(event: KeyboardEvent): void {
@@ -857,6 +894,29 @@ onMounted(async () => {
           <div class="adm-stat"><b>{{ stats?.invites.unused ?? '—' }}</b><small>可用邀请口令</small></div>
           <div class="adm-stat"><b>{{ stats?.groups ?? '—' }}</b><small>群聊</small></div>
           <div class="adm-stat"><b>{{ stats?.messages.total ?? '—' }}</b><small>消息总数</small></div>
+        </section>
+
+        <section class="adm-card adm-switch-card" data-setting="guest-entry" aria-label="访客进入开关">
+          <div class="adm-switch-copy">
+            <h2>允许访客进入</h2>
+            <p class="adm-card-lead">开启后登录页显示「以访客身份进入」。关闭后登录页隐藏入口、访客接口直接拒绝、现有访客账号立即清理并下线，只能通过登录或注册进入。</p>
+            <span class="adm-badge" :class="settings ? (settings.guestEnabled ? 'adm-badge-on' : 'adm-badge-off') : 'adm-badge-off'">
+              {{ settings ? (settings.guestEnabled ? '当前：已开启' : '当前：已关闭') : '加载中…' }}
+            </span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            class="adm-switch"
+            :class="{ on: !!settings?.guestEnabled }"
+            :aria-checked="!!settings?.guestEnabled"
+            :aria-label="settings?.guestEnabled ? '关闭访客进入' : '开启访客进入'"
+            :disabled="!settings || settingsBusy"
+            data-action="toggle-guest-entry"
+            @click="toggleGuestEntry"
+          >
+            <span class="adm-switch-knob" aria-hidden="true"></span>
+          </button>
         </section>
 
         <div class="adm-tabs" role="tablist" aria-label="管理分类">

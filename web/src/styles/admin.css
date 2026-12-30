@@ -444,6 +444,43 @@
 .adm-card-head .adm-card-lead { margin-bottom: 12px; }
 .adm-card-head > button { flex: none; }
 
+/* 站点开关（访客进入） */
+.adm-switch-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.adm-switch-copy { min-width: 0; }
+.adm-switch-copy .adm-card-lead { margin-bottom: 8px; }
+.adm-switch {
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: #d8d6d1;
+  cursor: pointer;
+  transition: background 0.18s ease;
+}
+.adm-switch.on { background: var(--app-accent, #b4622d); }
+.adm-switch:disabled { opacity: 0.55; cursor: wait; }
+.adm-switch:focus-visible { outline: 2px solid rgba(180, 98, 45, 0.35); outline-offset: 2px; }
+.adm-switch-knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(20, 20, 18, 0.22);
+  transition: transform 0.18s ease;
+}
+.adm-switch.on .adm-switch-knob { transform: translateX(20px); }
+
 .adm-gen { display: flex; flex-direction: column; gap: 10px; }
 .adm-gen label { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: 12.5px; font-weight: 500; color: #6b6b66; }
 .adm-gen input,

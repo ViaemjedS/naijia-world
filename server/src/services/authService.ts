@@ -4,6 +4,7 @@ import { prisma } from '../prisma.js';
 import { config } from '../config.js';
 import { HttpError, badRequest, conflict, forbidden, unauthorized } from '../lib/errors.js';
 import { hashCode, inviteErrorMessage, normalizeCode, peekInvite } from './inviteService.js';
+import { isGuestEntryEnabled } from './settingsService.js';
 
 export const SESSION_COOKIE = 'nj_session';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -169,6 +170,8 @@ export async function resolveSessionUser(req: Request): Promise<AuthUser | null>
     select: { id: true, username: true, nickname: true, isGuest: true, disabledAt: true, sessionVersion: true },
   });
   if (!user || user.disabledAt || user.sessionVersion !== parsed.sessionVersion) return null;
+  // 管理员关闭访客入口后，已有访客会话也立即视为未登录，只能重新登录/注册正式账号
+  if (user.isGuest && !(await isGuestEntryEnabled())) return null;
   return { id: user.id, username: user.username, nickname: displayNameOf(user), isGuest: user.isGuest };
 }
 

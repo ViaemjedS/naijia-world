@@ -15,6 +15,19 @@ const error = ref('');
 const ok = ref(false);
 const submitting = ref(false);
 const guestBusy = ref(false);
+/** 访客入口是否开放：由管理员后台开关控制，关闭时不渲染入口（默认关闭，避免闪现）。 */
+const guestEnabled = ref(false);
+
+async function loadGuestConfig(): Promise<void> {
+  try {
+    const response = await fetch('/api/auth/config', { cache: 'no-store', credentials: 'same-origin' });
+    if (!response.ok) return;
+    const data = (await response.json()) as { guestEnabled?: boolean };
+    guestEnabled.value = data.guestEnabled === true;
+  } catch {
+    guestEnabled.value = false;
+  }
+}
 
 const next = computed(() => safeNext(route.query.next));
 const switchTarget = computed(() => ({
@@ -23,6 +36,7 @@ const switchTarget = computed(() => ({
 }));
 
 onMounted(async () => {
+  void loadGuestConfig();
   await auth.fetchMe(true);
   if (auth.user) await router.replace(next.value);
 });
@@ -39,6 +53,7 @@ async function enterAsGuest(): Promise<void> {
   } catch (err) {
     error.value = err instanceof Error ? err.message : '访客进入失败，请稍后重试。';
     guestBusy.value = false;
+    void loadGuestConfig();
   }
 }
 
@@ -90,7 +105,7 @@ async function submit(): Promise<void> {
 
       <p class="auth-switch">还没有账号？<RouterLink :to="switchTarget">用邀请口令注册</RouterLink></p>
 
-      <div class="auth-guest-row">
+      <div v-if="guestEnabled" class="auth-guest-row" data-guest-entry>
         <span class="auth-divider"><i>或</i></span>
         <button type="button" class="auth-guest" data-action="guest-enter" :disabled="guestBusy" @click="enterAsGuest">{{ guestBusy ? '正在进入…' : '以访客身份进入' }}</button>
         <p class="auth-guest-hint">无需注册，先逛逛看看；访客不能上传自己的头像，数据仅临时保留。</p>

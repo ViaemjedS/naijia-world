@@ -19,6 +19,8 @@ import {
 } from './authService.js';
 import { disconnectSocialUser } from './socialService.js';
 import { listInvites } from './inviteService.js';
+import { deleteAllGuests } from './guestService.js';
+import { getSiteSettings, saveGuestEntryEnabled } from './settingsService.js';
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -169,6 +171,24 @@ export async function changeAdminPassword(username: string, currentPassword: unk
   const { salt, hash } = hashPassword(next);
   const updated = await prisma.admin.update({ where: { username }, data: { salt, hash } });
   return { token: buildAdminToken(updated) };
+}
+
+// ---------- 站点开关（访客进入） ----------
+
+export async function getAdminSettings(): Promise<{ guestEnabled: boolean }> {
+  return getSiteSettings();
+}
+
+/**
+ * 更新站点开关。关闭访客入口时会清空全部访客账号并断开其 SSE，
+ * 同时 authService / guest 路由都会按新开关拒绝访客会话与创建请求。
+ */
+export async function updateAdminSettings(input: { guestEnabled?: unknown }): Promise<{ guestEnabled: boolean; removedGuests: number }> {
+  if (typeof input.guestEnabled !== 'boolean') throw badRequest('开关参数不正确。');
+  const saved = await saveGuestEntryEnabled(input.guestEnabled);
+  let removedGuests = 0;
+  if (!saved.guestEnabled) removedGuests = await deleteAllGuests();
+  return { guestEnabled: saved.guestEnabled, removedGuests };
 }
 
 // ---------- 用户账户管理 ----------

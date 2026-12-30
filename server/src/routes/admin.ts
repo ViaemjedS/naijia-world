@@ -145,6 +145,20 @@ adminRouter.get('/overview', async (_req, res) => {
   res.json(await admin.adminStats());
 });
 
+adminRouter.get('/settings', async (_req, res) => {
+  res.json(await admin.getAdminSettings());
+});
+
+adminRouter.put('/settings', async (req, res) => {
+  const result = await admin.updateAdminSettings(req.body || {});
+  console.log(`[admin] ${req.admin!.username} ${result.guestEnabled ? '开启' : '关闭'}访客进入${result.guestEnabled ? '' : `（清理 ${result.removedGuests} 个访客账号）`}`);
+  res.json({
+    ok: true,
+    ...result,
+    message: result.guestEnabled ? '已开启访客进入' : '已关闭访客进入',
+  });
+});
+
 adminRouter.get('/users', async (req, res) => {
   const result = await admin.listAdminUsers({
     q: req.query.q,

@@ -158,8 +158,8 @@ server {
         proxy_read_timeout 60s;
     }
 
-    # SSE 长连接（房间实时状态、聊天推送）：关闭缓冲与缓存
-    location ~ ^/api/(social/events|rooms/[^/]+/events) {
+    # SSE 长连接（房间实时状态、聊天推送、奶歌事件）：关闭缓冲与缓存
+    location ~ ^/api/(social/events|rooms/[^/]+/events|songs/events) {
         proxy_pass http://127.0.0.1:4173;
         proxy_http_version 1.1;
         proxy_set_header Host \$host;

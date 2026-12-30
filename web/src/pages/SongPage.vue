@@ -272,6 +272,7 @@ let clockTimer = 0;
 let invitesTimer = 0;
 let loadedSongId = '';
 let retriedSongId = '';
+let useDirectAudio = false;
 
 const serverNow = (): number => Date.now() + serverOffset.value;
 
@@ -279,11 +280,21 @@ function targetSec(cur: CurrentView): number {
   return Math.max(0, Math.min(cur.durationMs / 1000, (serverNow() - cur.startedAt) / 1000));
 }
 
+function isNeteaseSong(songId: string, source?: string): boolean {
+  return source === 'netease' || songId.startsWith('ne_');
+}
+
+/** 网易云外链：国内网络下浏览器可直接跟随 302 拿到 CDN 地址；用于服务端代理失败时兜底。 */
+function neteaseDirectUrl(songId: string): string {
+  const id = songId.startsWith('ne_') ? songId.slice(3) : songId;
+  return `https://music.163.com/song/media/outer/url?id=${encodeURIComponent(id)}.mp3`;
+}
+
 function audioUrlOf(songId: string, fallback?: string, source?: string): string {
   const known = trackById(songId)?.audioUrl;
   if (known) return known;
   if (fallback) return fallback;
-  if (source === 'netease' || songId.startsWith('ne_')) return `/api/songs/stream/${encodeURIComponent(songId)}`;
+  if (isNeteaseSong(songId, source)) return `/api/songs/stream/${encodeURIComponent(songId)}`;
   return '';
 }
 
@@ -362,12 +373,10 @@ function syncAudioToRoom(): void {
     return;
   }
   const meta = currentMeta.value;
-  const url = audioUrlOf(cur.songId, meta?.audioUrl, meta?.source);
+  let url = audioUrlOf(cur.songId, meta?.audioUrl, meta?.source);
+  if (useDirectAudio && isNeteaseSong(cur.songId, meta?.source)) url = neteaseDirectUrl(cur.songId);
   if (!url) return;
-  if (loadedSongId !== cur.songId) {
-    loadedSongId = cur.songId;
-    retriedSongId = '';
-  }
+  loadedSongId = cur.songId;
   audioBlocked.value = false;
   audioState.value = 'loading';
   const abs = new URL(url, location.href).href;
@@ -402,6 +411,15 @@ function onAudioPlay(): void {
 function onAudioError(): void {
   const cur = current.value;
   if (!cur || loadedSongId !== cur.songId) return;
+  // 服务端代理失败（如服务器所在地区受网易云播放限制）时，改由浏览器直连网易云外链再试一次
+  if (isNeteaseSong(cur.songId, currentMeta.value?.source) && !useDirectAudio) {
+    useDirectAudio = true;
+    retriedSongId = cur.songId;
+    audioState.value = 'loading';
+    loadedSongId = '';
+    syncAudioToRoom();
+    return;
+  }
   if (retriedSongId !== cur.songId) {
     retriedSongId = cur.songId;
     audioState.value = 'loading';
@@ -486,6 +504,8 @@ watch(
     lyricsFailed.value = false;
     void ensureTrack(songId);
     if (loadedSongId !== songId) {
+      useDirectAudio = false;
+      retriedSongId = '';
       syncAudioToRoom();
     } else {
       alignAudio();

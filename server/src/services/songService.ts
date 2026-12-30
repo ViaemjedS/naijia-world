@@ -617,19 +617,13 @@ async function resolveTrackForQueue(songId: string): Promise<SongDef> {
   if (!existing && !summary) throw conflict('搜索结果已过期，请重新搜索这首歌。');
   if (summary && !summary.playable) throw conflict('这首歌受版权或 VIP 限制，暂时无法播放，换一首吧。');
   if (existing) {
-    try {
-      await resolveNeteaseStreamUrl(neteaseIdOf(songId));
-    } catch {
-      throw conflict('这首歌暂时无法播放（可能受版权限制），换一首吧。');
-    }
+    // 服务器所在地区可能无法解析网易云播放链接，这里只做尽力预热，真正的播放由前端代理/直连兜底
+    void resolveNeteaseStreamUrl(neteaseIdOf(songId)).catch(() => {});
     return existing;
   }
   const source = summary!;
-  const [streamUrl, lyrics] = await Promise.all([
-    resolveNeteaseStreamUrl(source.neteaseId).catch(() => null),
-    fetchNeteaseLyrics(source.neteaseId),
-  ]);
-  if (!streamUrl) throw conflict('这首歌暂时无法播放（可能受版权限制），换一首吧。');
+  void resolveNeteaseStreamUrl(source.neteaseId).catch(() => {});
+  const lyrics = await fetchNeteaseLyrics(source.neteaseId);
   const track = buildNeteaseTrack(source, lyrics);
   rememberExternalTrack(track);
   return track;

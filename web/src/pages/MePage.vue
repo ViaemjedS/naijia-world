@@ -1,0 +1,194 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import { useRouter } from 'vue-router';
+import AppAvatar from '../components/AppAvatar.vue';
+import AppIcon from '../components/AppIcon.vue';
+import TabBar from '../components/TabBar.vue';
+import { api } from '../api/http';
+import { fileToAvatarDataUrl } from '../lib/avatar';
+import { useToast } from '../composables/useToast';
+import { useAuthStore } from '../stores/auth';
+import { useChatStore } from '../stores/chat';
+import '../styles/app.css';
+
+defineOptions({ name: 'MePage' });
+
+const auth = useAuthStore();
+const chatStore = useChatStore();
+const router = useRouter();
+const { toast, notify } = useToast();
+
+const me = computed(() => chatStore.me);
+const username = computed(() => me.value?.username || auth.user?.username || '领主');
+const signature = computed(() => me.value?.signature || '');
+const friendCode = computed(() => me.value?.code || '');
+const avatar = computed(() => me.value?.avatar || '');
+const friendCount = computed(() => chatStore.friends.length);
+const groupCount = computed(() => chatStore.groups.length);
+
+const fileInput = ref<HTMLInputElement | null>(null);
+const uploading = ref(false);
+
+const sigOpen = ref(false);
+const sigDraft = ref('');
+const sigBusy = ref(false);
+const sigError = ref('');
+
+function pickAvatar(): void {
+  if (uploading.value) return;
+  fileInput.value?.click();
+}
+
+async function onAvatarChange(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  uploading.value = true;
+  try {
+    const dataUrl = await fileToAvatarDataUrl(file, 256);
+    await api('/api/social/profile', { method: 'POST', body: { avatarData: dataUrl } });
+    await chatStore.refresh();
+    notify('头像已更新');
+  } catch (error) {
+    notify(error instanceof Error ? error.message : '头像更新失败');
+  } finally {
+    uploading.value = false;
+  }
+}
+
+async function copyCode(): Promise<void> {
+  const code = friendCode.value;
+  if (!code) return;
+  try {
+    await navigator.clipboard.writeText(code);
+  } catch {
+    const area = document.createElement('textarea');
+    area.value = code;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    try { document.execCommand('copy'); } catch { /* ignore */ }
+    area.remove();
+  }
+  notify('ID 码已复制');
+}
+
+function openSig(): void {
+  sigDraft.value = signature.value;
+  sigError.value = '';
+  sigOpen.value = true;
+}
+
+async function saveSig(): Promise<void> {
+  if (sigBusy.value) return;
+  sigBusy.value = true;
+  sigError.value = '';
+  try {
+    await api('/api/social/profile', { method: 'POST', body: { signature: sigDraft.value } });
+    await chatStore.refresh();
+    sigOpen.value = false;
+    notify('签名已保存');
+  } catch (error) {
+    sigError.value = error instanceof Error ? error.message : '保存失败';
+  } finally {
+    sigBusy.value = false;
+  }
+}
+
+async function logout(): Promise<void> {
+  await auth.logout();
+  chatStore.stop();
+  await router.replace('/login');
+}
+</script>
+
+<template>
+  <div class="app-page me-page">
+    <div class="app-main me-wrap">
+      <header class="page-head me-head">
+        <p class="page-kicker">PROFILE</p>
+        <h1>我的</h1>
+      </header>
+
+      <section class="me-card">
+        <div class="me-main">
+          <button type="button" class="me-avatar-btn" :disabled="uploading" aria-label="更换头像" @click="pickAvatar">
+            <AppAvatar :name="username" :avatar="avatar" :size="72" />
+            <span class="me-avatar-edit"><AppIcon name="camera" :size="14" /></span>
+          </button>
+          <div class="me-info">
+            <h2>{{ username }}</h2>
+            <p class="me-sign">{{ signature || '还没有个性签名，点下方「编辑签名」写一句吧。' }}</p>
+          </div>
+        </div>
+        <div class="me-code-row">
+          <span class="me-code-label">我的 ID 码</span>
+          <button type="button" class="me-code-btn" :disabled="!friendCode" @click="copyCode">
+            <b>{{ friendCode || '——' }}</b>
+            <span class="me-code-copy"><AppIcon name="copy" :size="14" /> 复制</span>
+          </button>
+        </div>
+        <div class="me-stats">
+          <div><b>{{ friendCount }}</b><small>好友</small></div>
+          <div><b>{{ groupCount }}</b><small>群聊</small></div>
+          <div><b>{{ chatStore.totalUnread }}</b><small>未读消息</small></div>
+        </div>
+      </section>
+
+      <section class="me-menu" aria-label="设置">
+        <button type="button" class="me-menu-item" @click="openSig">
+          <span class="me-menu-ic"><AppIcon name="edit" :size="19" /></span>
+          <span class="me-menu-text">编辑个性签名</span>
+          <AppIcon name="right" :size="16" class="me-menu-arrow" />
+        </button>
+        <button type="button" class="me-menu-item" :disabled="uploading" @click="pickAvatar">
+          <span class="me-menu-ic"><AppIcon name="camera" :size="19" /></span>
+          <span class="me-menu-text">{{ uploading ? '头像上传中…' : '更换头像' }}</span>
+          <AppIcon name="right" :size="16" class="me-menu-arrow" />
+        </button>
+        <RouterLink to="/chat" class="me-menu-item">
+          <span class="me-menu-ic"><AppIcon name="chat" :size="19" /></span>
+          <span class="me-menu-text">好友与群聊</span>
+          <AppIcon name="right" :size="16" class="me-menu-arrow" />
+        </RouterLink>
+        <RouterLink to="/fun" class="me-menu-item">
+          <span class="me-menu-ic"><AppIcon name="fun" :size="19" /></span>
+          <span class="me-menu-text">去趣物看看</span>
+          <AppIcon name="right" :size="16" class="me-menu-arrow" />
+        </RouterLink>
+      </section>
+
+      <button type="button" class="me-logout" @click="logout">
+        <AppIcon name="logout" :size="18" /> 退出登录
+      </button>
+
+      <input ref="fileInput" type="file" accept="image/jpeg,image/png,image/webp" class="me-file" @change="onAvatarChange">
+      <footer class="app-foot">奶家世界 · 本地版 0.3</footer>
+    </div>
+    <TabBar />
+
+    <div v-if="sigOpen" class="nj-sheet-mask" @click.self="sigOpen = false">
+      <div class="nj-sheet nj-sheet-sm" role="dialog" aria-modal="true" aria-label="编辑个性签名">
+        <header class="nj-sheet-head">
+          <h3>编辑个性签名</h3>
+          <button type="button" class="nj-sheet-close" aria-label="关闭" @click="sigOpen = false"><AppIcon name="close" :size="18" /></button>
+        </header>
+        <div class="nj-sheet-body">
+          <textarea v-model="sigDraft" class="nj-textarea" maxlength="80" rows="3" placeholder="写一句介绍自己的话（最多 80 字）"></textarea>
+          <p class="nj-hint">已输入 {{ sigDraft.length }} / 80</p>
+          <p v-if="sigError" class="nj-error">{{ sigError }}</p>
+        </div>
+        <footer class="nj-sheet-foot">
+          <button type="button" class="nj-btn nj-btn-soft" @click="sigOpen = false">取消</button>
+          <button type="button" class="nj-btn nj-btn-primary" :disabled="sigBusy" @click="saveSig">{{ sigBusy ? '保存中…' : '保存' }}</button>
+        </footer>
+      </div>
+    </div>
+
+    <Transition name="toast">
+      <div v-if="toast" class="nj-toast" role="status">{{ toast }}</div>
+    </Transition>
+  </div>
+</template>

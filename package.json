@@ -1,15 +1,27 @@
 {
   "name": "naijia-world",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "type": "module",
-  "description": "奶家世界 - 2至4人在线阵营策略游戏",
-  "engines": {
-    "node": ">=22"
-  },
+  "description": "奶家世界 - 2至4人在线阵营策略游戏（Express + Prisma + MySQL + Vue 3）",
+  "workspaces": [
+    "server",
+    "web"
+  ],
   "scripts": {
-    "start": "node server.mjs",
-    "dev": "node --watch server.mjs",
-    "test": "node --test tests/*.test.mjs"
+    "dev": "concurrently -k -n server,web -c blue,green \"npm run dev -w server\" \"npm run dev -w web\"",
+    "build": "npm run build -w web && npm run build -w server",
+    "start": "npm run start -w server",
+    "db:push": "npm run db:push -w server",
+    "db:studio": "npm run db:studio -w server",
+    "invite": "npm run invite -w server --",
+    "admin": "npm run admin -w server --",
+    "test": "npm run test -w server",
+    "build:fonts": "node scripts/build-fonts.mjs",
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
+    "e2e": "node scripts/e2e.mjs"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "playwright-core": "^1.66.1"
   }
 }

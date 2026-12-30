@@ -1,0 +1,178 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id             String    @id @default(uuid()) @db.VarChar(36)
+  username       String    @unique @db.VarChar(32)
+  salt           String    @db.VarChar(64)
+  hash           String    @db.VarChar(128)
+  friendCode     String    @unique @db.VarChar(16)
+  signature      String    @default("") @db.VarChar(200)
+  avatar         String    @default("") @db.VarChar(255)
+  createdAt      DateTime  @default(now())
+  lastLoginAt    DateTime?
+  disabledAt     DateTime?
+  sessionVersion Int       @default(0)
+
+  friendsLow        FriendPair[]    @relation("friendLow")
+  friendsHigh       FriendPair[]    @relation("friendHigh")
+  requestsSent      FriendRequest[] @relation("requestFrom")
+  requestsReceived  FriendRequest[] @relation("requestTo")
+  groupMemberships  GroupMember[]
+  groupInvitesSent  GroupInvite[]   @relation("inviteFrom")
+  groupInvitesGot   GroupInvite[]   @relation("inviteTo")
+  directSent        DirectMessage[] @relation("directSender")
+  directReceived    DirectMessage[] @relation("directRecipient")
+  groupMessages     GroupMessage[]
+  chatReads         ChatRead[]
+}
+
+model InviteToken {
+  id        String    @id @db.VarChar(32)
+  hash      String    @unique @db.VarChar(64)
+  note      String    @default("") @db.VarChar(80)
+  createdAt DateTime  @default(now())
+  expiresAt DateTime?
+  usedAt    DateTime?
+  usedBy    String?   @db.VarChar(32)
+  revokedAt DateTime?
+
+  @@index([usedAt])
+}
+
+/// 管理后台账号（与普通用户完全隔离）：口令使用 scrypt 加盐哈希，不保存明文
+model Admin {
+  username  String   @id @db.VarChar(32)
+  salt      String   @db.VarChar(64)
+  hash      String   @db.VarChar(128)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model FriendPair {
+  id        Int      @id @default(autoincrement())
+  lowId     String   @db.VarChar(36)
+  highId    String   @db.VarChar(36)
+  createdAt DateTime @default(now())
+
+  low  User @relation("friendLow", fields: [lowId], references: [id], onDelete: Cascade)
+  high User @relation("friendHigh", fields: [highId], references: [id], onDelete: Cascade)
+
+  @@unique([lowId, highId])
+  @@index([highId])
+}
+
+model FriendRequest {
+  id        String   @id @db.VarChar(32)
+  fromId    String   @db.VarChar(36)
+  toId      String   @db.VarChar(36)
+  note      String   @default("") @db.VarChar(80)
+  createdAt DateTime @default(now())
+
+  from User @relation("requestFrom", fields: [fromId], references: [id], onDelete: Cascade)
+  to   User @relation("requestTo", fields: [toId], references: [id], onDelete: Cascade)
+
+  @@unique([fromId, toId])
+  @@index([toId])
+}
+
+model Group {
+  id        String   @id @db.VarChar(32)
+  code      String   @unique @db.VarChar(12)
+  name      String   @db.VarChar(60)
+  intro     String   @default("") @db.VarChar(400)
+  avatar    String   @default("preset:castle") @db.VarChar(255)
+  ownerId   String   @db.VarChar(36)
+  joinOpen  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  members  GroupMember[]
+  invites  GroupInvite[]
+  messages GroupMessage[]
+}
+
+model GroupMember {
+  id       Int      @id @default(autoincrement())
+  groupId  String   @db.VarChar(32)
+  userId   String   @db.VarChar(36)
+  isAdmin  Boolean  @default(false)
+  muted    Boolean  @default(false)
+  joinedAt DateTime @default(now())
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+  @@index([userId])
+}
+
+model GroupInvite {
+  id        String   @id @db.VarChar(32)
+  groupId   String   @db.VarChar(32)
+  fromId    String   @db.VarChar(36)
+  toId      String   @db.VarChar(36)
+  createdAt DateTime @default(now())
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  from  User  @relation("inviteFrom", fields: [fromId], references: [id], onDelete: Cascade)
+  to    User  @relation("inviteTo", fields: [toId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, toId])
+  @@index([toId])
+}
+
+model DirectMessage {
+  id          String   @id @db.VarChar(32)
+  pairKey     String   @db.VarChar(80)
+  senderId    String   @db.VarChar(36)
+  recipientId String   @db.VarChar(36)
+  text        String   @db.Text
+  createdAt   DateTime @default(now())
+
+  sender    User @relation("directSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient User @relation("directRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@index([pairKey, createdAt])
+}
+
+model GroupMessage {
+  id        String   @id @db.VarChar(32)
+  groupId   String   @db.VarChar(32)
+  senderId  String   @db.VarChar(36)
+  text      String   @db.Text
+  createdAt DateTime @default(now())
+
+  group  Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  sender User  @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([groupId, createdAt])
+}
+
+model ChatRead {
+  userId   String   @db.VarChar(36)
+  convKey  String   @db.VarChar(80)
+  lastRead DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, convKey])
+}
+
+model GameRoom {
+  id          String   @id @db.VarChar(16)
+  hostId      String   @db.VarChar(80)
+  maxPlayers  Int
+  aiFill      Boolean  @default(false)
+  status      String   @db.VarChar(16)
+  version     Int      @default(1)
+  chatVersion Int      @default(0)
+  data        Json
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}

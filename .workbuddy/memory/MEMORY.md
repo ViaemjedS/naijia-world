@@ -11,6 +11,7 @@
 - 管理后台 `/admin`（独立会话，不在导航）：概览（不含访客）、用户搜索/停用/恢复/重置口令/删除、「快速创建账户」（昵称/账号/口令可选，留空自动生成，创建后展示一次性账号+口令）、访客标记徽章、邀请口令批量生成/收回/清理、改密码；防爆破按 IP 与全局锁定；登录页有剩余次数、`mm:ss` 倒计时、显示密码、失败诊断（长度/空白/字符码）。
 - 奶家争霸（2026-12-30 晚）：游戏页移除「会客厅」入口与右下角悬浮账号栏（`AuthBar.vue` 已删）；房间准备阶段新增「备战闲谈」聊天面板（手机/桌面自适应），准备阶段聊天带入对局；房间数据内存为准 + 写库防抖，聊天只存内存并走 SSE `chat` 增量事件；对局结束立即删库、广播 `closed`，内存留 3 分钟供看结算；全员离开/房主结束/闲置过期即销毁内存、SSE 与库记录；对局中退出视为退出争夺避免卡局。
 - 本地：Express 4173 + Vite 5173；MySQL `127.0.0.1:3306/naijia_world`；`server/.env` 在本机（gitignore，勿提交）。近期 schema 变更：`User.nickname`、`User.isGuest`（都已 `db:push`，别的环境升级也要跑一次）。
+- 部署（2026-12-30 晚）：根目录 `Dockerfile` 已改为新栈（`npm ci` + 构建 + `server/docker-entrypoint.sh` 启动前 `prisma db push`），`.dockerignore` 排除旧零依赖文件与 `.env`/存储/构建产物，`render.yaml` 同步更新，`DEPLOYMENT.md` 重写。Back4App Containers 部署必须额外提供公网 MySQL（`DATABASE_URL`）与 ≥32 位 `SESSION_SECRET`，面板 Port 手动填 `4173`；之前部署失败是因为根 Dockerfile 还是旧版（`USER node` 写不了 `/app/data` 且缺少数据库）。
 - 验收：`npm run typecheck`、`npm run build`、`npm test`（17 项）、`scripts/e2e.mjs`（60+ 断言、双视口）均通过。
 
 ## 用户与协作偏好
@@ -31,7 +32,7 @@
 - 腾讯云 `43.139.191.225` 上仍是旧零依赖版本（systemd `naijia-world`，`127.0.0.1:4173`）；迁到新栈需在服务器装 MySQL 8 / Node 22、`npm install`、`db:push`、`npm run build`、改 systemd 启动为 `npm start`。
 - 域名 `milkhome.site` 备案中，80/443 未开；之后用 Caddy 反代 `127.0.0.1:4173` 并配 HTTPS。
 - 正在输入状态、管理登录限速存在进程内存，多实例部署前要换共享存储。
-- 本机环境直连不了 github.com，`git push origin main` 需用户在网络可达的终端执行（本地领先 origin 若干提交）。
+- GitHub 访问已恢复（2026-12-30 晚 `git ls-remote` 与 push 均成功），本地与 origin/main 已同步。
 - 根目录旧版 `server.mjs / src / public` 仍保留可运行但不再开发。
 
 ## 固定规则

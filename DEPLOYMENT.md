@@ -1,95 +1,87 @@
-# 免费公网部署
+# 部署说明
 
-这个项目是单个 Node.js 进程，没有数据库和第三方依赖，使用 SSE 推送房间状态。最多约 10 人同时在线时，免费容器通常只需要 256–512 MB 内存。
+当前项目是「Express + Prisma + MySQL 后端 + Vue 3 前端」的前后端一体应用：构建后由同一个 Node 进程在 `4173` 端口同时提供页面与 `/api`。部署到容器平台（Back4App Containers、Render 等）时，**必须额外准备一个可公网访问的 MySQL 数据库**，因为容器只跑应用、不提供数据库；房间/好友/群聊/账号等数据都存在 MySQL 里。
 
-## 推荐：Back4App Containers（无需银行卡）
+> 根目录重构前的零依赖旧版（`server.mjs`、`src/`、`public/`）已归档，不再用于部署；`Dockerfile`、`render.yaml` 现在都按新架构编写。
 
-Back4App Containers 的免费方案为 $0/月，不需要信用卡，包含 0.25 CPU、256 MB RAM、100 GB 流量、GitHub 自动部署和 Docker 容器。项目根目录已有 `Dockerfile`，可以直接部署。
+## 一、部署前准备（三项）
 
-1. 打开 <https://containers.back4app.com/>，使用 GitHub 登录。
-2. 创建新的 Web Deployment App，连接 GitHub 仓库 `ViaemjedS/naijia-world`。
-3. Branch 选择 `main`，Root 保持 `/`，平台会识别根目录的 `Dockerfile`。
-4. 套餐选择 **Free**，不需要填写银行卡。
-5. 点击部署并等待状态变为运行中。应用地址可以在 **Actions → URL** 中找到。
-
-Dockerfile 已设置 `HOST=0.0.0.0`、`PORT=4173`，服务器会自动读取平台传入的 `PORT` 环境变量。若 Back4App 控制台要求手工填写端口，请填写 `4173`。
-
-免费方案位于美国区域，适合小范围测试。免费额度和资源规格可能调整，请以 Back4App 控制台与定价页当前显示为准。
-
-## 备选：Render Free
-
-> 部分新 Render 账号即使选择 Free 也可能触发付款方式验证。如果出现 Add Card 弹窗且不允许跳过，请改用上面的 Back4App Containers。
-
-Render 的免费 Web Service 可以通过 GitHub 仓库直接部署，支持 Node.js、SSE 和健康检查。仓库已包含 `render.yaml`，正常情况下不需要手工填写构建命令。
-
-1. 把项目提交并推送到一个 GitHub 仓库。
-2. 登录 Render，选择 **New → Blueprint**，连接这个仓库。
-3. Render 会读取根目录的 `render.yaml`，确认服务为 `Free` 后点击部署。
-4. 等待构建完成，访问分配到的 `https://*.onrender.com` 地址。
-5. 访问 `https://你的域名/api/health`，看到 `{"ok":true,...}` 即表示服务正常。
-
-也可以不使用 Blueprint，手动创建 Web Service：
-
-| 配置项 | 值 |
+| 变量 | 说明 |
 |---|---|
-| Runtime | Node |
-| Region | Singapore（国内访问通常更近） |
-| Build Command | `npm install --omit=dev` |
-| Start Command | `node server.mjs` |
-| Health Check Path | `/api/health` |
-| Node Version | `22.15.0` 或更高 |
-| Instance Type | Free |
+| `DATABASE_URL` | MySQL 连接串，如 `mysql://用户:密码@主机:3306/库名`。数据库需提前建好空库（utf8mb4）。容器启动时会自动 `prisma db push` 建表。 |
+| `SESSION_SECRET` | 会话签名密钥，**至少 32 位**；生产环境缺省会直接启动失败。可用 `openssl rand -hex 32` 生成。 |
+| `HOST` / `PORT` | 容器内固定 `0.0.0.0` / `4173`（镜像里已设好；平台若要求填端口就填 `4173`）。 |
 
-## 立即临时上线（无需账号）
+可选：`ADMIN_USERNAME`、`ADMIN_PASSWORD`（仅首次初始化管理员时生效；之后改密请用后台「修改密码」或 `npm run admin -- reset-password`）。
 
-项目附带免费 HTTPS 隧道脚本，按 localhost.run、Pinggy 的顺序自动尝试，适合马上发给少量朋友测试：
+**没有 MySQL？** 可选：
+- **TiDB Cloud Starter**（免费 5 GiB，MySQL 协议兼容，免绑卡）：创建实例后在 Connect 里复制连接信息，改成 `mysql://用户:密码@主机:4000/库名?sslaccept=strict`（TiDB 要求 TLS）。注意它兼容 MySQL 协议但不是 MySQL 本身，个别语法有差异。
+- **已有的 MySQL 8**：本机 / 阿里云 RDS / 朋友的服务器等，只要 Back4App 容器能连上且放行 3306（或对应端口）入站。
+- 免费 MySQL（Aiven 免费版已于 2026-12 下线、PlanetScale 无免费档）目前只剩 TiDB Cloud Starter、Raff、Railway 试用等小额度方案，长期稳定建议直接买一台香港轻量服务器自建（见第四节）。
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/start-public-tunnel.ps1
+## 二、Back4App Containers（Dockerfile）
+
+仓库根目录的 `Dockerfile` 按新架构构建：`npm ci` → `prisma generate` → 构建前端与后端 → 以非 root 用户 `node` 运行；容器入口 `server/docker-entrypoint.sh` 会先执行 `prisma db push` 同步表结构，再启动 `node dist/index.js`。
+
+1. 打开 <https://containers.back4app.com/> 用 GitHub 登录。
+2. **New App → Deploy from GitHub**，授权并选择仓库 `ViaemjedS/naijia-world`。
+3. 配置页：
+   | 配置项 | 值 |
+   |---|---|
+   | Branch | `main` |
+   | Root directory | `./` |
+   | Build method | **Dockerfile**（自动识别） |
+   | **Port** | **`4173`**（面板不会自动读 Dockerfile 的 EXPOSE，必须手动填） |
+   | Health check | `/api/health` |
+   | Plan | Free |
+4. **Environment variables**（关键，缺一个都会启动失败）：
+   - `DATABASE_URL` = 你的 MySQL 连接串
+   - `SESSION_SECRET` = 至少 32 位的随机字符串
+   - `HOST` = `0.0.0.0`、`PORT` = `4173`（镜像里已有，可省略）
+5. 点击 **Deploy**。日志依次出现 `BUILDING IMAGE`、`LAUNCHING CONTAINER`，运行日志里看到：
+   ```
+   [start] 正在同步数据库表结构（prisma db push）…
+   [start] 启动奶家世界服务：http://0.0.0.0:4173
+   奶家世界（Express + Prisma + MySQL）已启动: http://0.0.0.0:4173
+   ```
+   即部署成功。用平台给的 `https://*.b4a.run` 地址打开 `/login`、`/api/health` 验证，管理后台在 `/admin`。
+
+**常见失败原因**
+- **部署失败 / 健康检查不通过**：看 Deployments 的构建日志和 Runtime Logs。`缺少 DATABASE_URL` = 没配环境变量；`P1001` / `Can't reach database server` = 连接串错或数据库未放行公网；`SESSION_SECRET` 过短会直接抛错退出；端口没填 `4173` 会卡在 launch/health。
+- **构建失败**：确认没有把 `server/.env` 提交进仓库（连接信息只用平台环境变量），`package-lock.json` 已提交。
+- **页面能开但登录/接口 500**：多半是数据库连上了但表没建成功，看运行日志里 `prisma db push` 的输出。
+
+**免费容器注意**
+- 免费规格约 0.25 CPU / 256 MB 内存，单实例运行；房间状态、正在输入、管理登录锁定等放在进程内存里，重启后房间丢失，无法水平扩容。
+- 文件系统是临时的：用户上传的头像存在容器内 `server/storage/avatars`，**重新部署或容器重建后会丢**（账号、聊天等数据库数据不受影响）。想要头像持久，后续可接对象存储。
+- 平台终止 TLS 后转发到容器，`http://` 与 `https://` 访问都以平台分配的 HTTPS 域名为准；Cookie 是否带 `Secure` 取决于平台是否转发 `X-Forwarded-Proto: https`，若登录状态异常请优先检查这一点。
+- SSE 长连接（房间实时状态、聊天）在免费容器上可用，但长时间无流量/实例休眠后需重新进入房间。
+
+**本地 Docker 验证**（本机装了 Docker 时）：
+```bash
+docker build -t naijia-world .
+docker run --rm -p 4173:4173 \
+  -e DATABASE_URL="mysql://用户:密码@主机:3306/库名" \
+  -e SESSION_SECRET="至少32位随机字符串" \
+  naijia-world
 ```
 
-脚本会确认本地服务正在运行，在后台建立 SSH 隧道，并把公网 HTTPS 地址写入 `.runtime/public-urls.txt`。需要停止隧道时运行：
+## 三、Render Blueprint（备选）
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/stop-public-tunnel.ps1
-```
+`render.yaml` 已按新架构更新：构建命令 `npm ci && npm run build`、启动命令 `npm start`，需要手动填写 `DATABASE_URL` 与 `SESSION_SECRET` 两个环境变量（标了 `sync: false`，不会存进仓库）。整体步骤仍是 **New → Blueprint → 选仓库 → 填环境变量 → Deploy**。注意 Render 免费实例同样会休眠，且需要外部 MySQL。
 
-匿名免费隧道可能限速、轮换域名或自动到期，电脑休眠、断网或关闭 SSH 进程也会导致地址失效。到期或限速严重时重新运行启动脚本即可；它适合临时开黑，不适合作为长期固定官网。
+## 四、长期稳定的路线：香港轻量服务器（推荐）
 
-### Render 免费方案的限制
+Back4App 免费容器 256 MB 内存 + 临时磁盘 + 外部免费数据库，只适合临时给朋友试玩。想长期稳定，前面看过的阿里云中国香港轻量（通用型 2核2G，约 34 元/月 / 408 元/年，免备案）更合适：
 
-- 免费实例在一段时间没有流量后会休眠，第一位访问者可能需要等待约 30–60 秒冷启动；有玩家保持 SSE 连接时通常不会休眠。
-- 免费实例重启或重新部署时，内存中的房间会丢失。正在进行的对局会失效，需要重新创建房间。
-- 免费实例有每月运行时长和带宽限制，具体额度以 Render 控制台当前显示为准。一个约 10 人的房间不会产生很高的 CPU 或流量消耗。
-- 免费域名使用平台分配的 `onrender.com` 子域名；绑定自定义域名通常不是免费方案的必要条件。
+1. 系统选 Ubuntu 22.04/24.04，安装 Node 22 与 MySQL 8，建库 `naijia_world`（utf8mb4）。
+2. 上传代码（或 `git clone`），在 `server/.env` 写 `DATABASE_URL`、`SESSION_SECRET`、`HOST=127.0.0.1`、`PORT=4173`。
+3. `npm ci && npm run build && npm run db:push`，用 `pm2` 或 `systemd` 守护 `npm start`。
+4. Nginx 反向代理到 `127.0.0.1:4173`，为 SSE 路径关闭缓冲（`proxy_buffering off`），用 certbot 申请 HTTPS 证书；域名 `milkhome.site` 解析到服务器 IP 即可（香港免 ICP 备案）。
 
-## 备选方案
+## 五、上线前检查
 
-### Hugging Face Spaces（Docker）
-
-项目根目录已有 `Dockerfile`，可以创建 Docker 类型的 Space 部署。适合演示和短期使用，不需要服务器运维；免费实例也可能休眠，平台环境与端口限制以 Space 设置为准。
-
-### Oracle Cloud Always Free
-
-Always Free 虚拟机可以长期运行且没有免费 PaaS 的休眠问题，最适合固定玩家群，但注册通常需要验证支付方式，创建 ARM 实例时也可能遇到容量不足。需要自行配置 Node 22、进程守护和 HTTPS 反向代理。
-
-### Cloudflare Quick Tunnel（临时演示）
-
-在自己的电脑上保持 `npm start` 运行，再执行：
-
-```powershell
-cloudflared tunnel --url http://localhost:4173
-```
-
-Cloudflare 会返回一个临时 HTTPS 地址，不需要付费或登录。它适合马上给朋友看，但电脑、网络或隧道进程停止后链接就会失效，而且临时隧道每次地址可能变化。
-
-## 不建议直接使用 Vercel 或 Netlify Functions
-
-当前房间状态保存在 Node 进程内存中，并通过 SSE 保持长连接。传统 Serverless Function 会按请求启动或销毁实例，也无法保证同一个房间始终落到同一实例。直接迁移会造成房间丢失、SSE 断开或不同玩家看到不同状态；如果以后要使用 Serverless，需要先把房间状态迁移到数据库或 Durable Object。
-
-## 上线前检查
-
-- 首次部署完成后先打开 `/api/health`，再创建房间、让两台设备加入并完成一个回合。
-- 把带 `?room=房间码` 的地址发给朋友，朋友打开后会看到已预填的房间码。
-- 免费实例休眠后旧房间不会恢复，建议约好时间再统一创建房间。
-- 当前没有账号、聊天、限流和持久化存储，只适合小范围分享链接，不建议公开到大型社区。
+- 先打开 `/api/health`，再注册/登录、进聊天、创建房间用两台设备跑一个回合。
+- 立刻检查 `/admin` 能否用你设置的管理员口令登录；忘记密码在服务器上执行 `npm run admin -- reset-password`。
+- 确认数据库已有账号表数据后再做重新部署测试，验证数据不丢；头像在免费容器上会丢属正常现象。
+- 不要公开传播 `DATABASE_URL`、`SESSION_SECRET` 与管理员口令；它们只放平台环境变量或服务器 `.env`，不进 Git。

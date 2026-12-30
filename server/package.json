@@ -9,6 +9,7 @@
     "start": "cross-env NODE_ENV=production node dist/index.js",
     "generate": "prisma generate",
     "db:push": "prisma db push",
+    "db:deploy": "prisma db push --skip-generate",
     "db:studio": "prisma studio",
     "invite": "tsx src/cli/invite.ts",
     "admin": "tsx src/cli/admin.ts",

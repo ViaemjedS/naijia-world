@@ -130,7 +130,7 @@ npm run admin -- reset-password <新密码>      # 直接带参数重置（密�
 
 ### 上线说明
 
-旧版 `DEPLOYMENT.md`、`Dockerfile`、`render.yaml` 对应重构前的零依赖架构，尚未按新栈（MySQL 8 + 前后端构建）更新；待服务器迁移时再调整。
+部署步骤与排错详见 `DEPLOYMENT.md`：根目录 `Dockerfile` 与 `render.yaml` 已按新栈（MySQL 8 + 前后端构建）重写。容器平台（Back4App Containers / Render）只跑应用，需要另配公网 MySQL：在平台环境变量里填 `DATABASE_URL` 与至少 32 位的 `SESSION_SECRET`，端口填 `4173`，健康检查 `/api/health`；容器启动时会自动 `prisma db push` 建表。长期稳定建议用香港轻量服务器自建 MySQL + 应用。
 
 - **立即试玩**：自动用 AI 补齐 2–4 人席位。
 - **真人联机**：创建房间后发送 5 位房间码或邀请链接。同一浏览器可用两个标签页分别加入，每个标签页拥有独立席位。

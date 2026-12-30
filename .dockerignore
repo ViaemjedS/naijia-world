@@ -2,11 +2,25 @@
 .gitignore
 .chrome-*
 node_modules
+**/node_modules
 docs
 tests
 scripts
 *.log
 *.png
+*.miora
 README.md
 DEPLOYMENT.md
 render.yaml
+.runtime
+.workbuddy
+data
+server/.env
+server/.env.*.local
+server/dist
+server/storage
+web/dist
+# 重构前的零依赖旧实现（镜像不再使用）
+server.mjs
+src
+public

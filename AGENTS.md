@@ -86,6 +86,7 @@ $env:E2E_BASE='http://127.0.0.1:4173'; $env:E2E_TOKEN='XXXX-XXXX-XXXX-XXXX'; npm
 6. **测试数据要清干净**：用测试账号注册会消耗邀请口令、建房间/群/消息。收尾前删测试 `User`（会级联群/好友/消息）、删测试 `GameRoom`、`revoke` 未用口令并 `prune`，别把脏数据留在用户的真实库里。
 7. **房间生命周期与性能**（`server/src/services/roomService.ts` + `web/src/legacy/game.js`）：房间以内存为准，写库 350ms 防抖 + 串行写队列；聊天只存内存（最多 80 条）且只推 SSE `chat` 增量事件；对局结束立即删库并广播 `closed`，内存保留 3 分钟供看结算；全员离开 / 房主 `destroy` / 闲置过期都会销毁内存、SSE 与数据库记录。前端聊天走增量追加而非整页重绘，大厅输入草稿在重绘后保留。游戏页不再有会客厅入口与悬浮账号栏（`AuthBar` 已删除）。
 8. `server` 与 `web` 的类型检查是严格的；改完代码至少跑 `npm run typecheck`，涉及界面跑 `npm run build -w web`，提交前跑 `npm test`。不要把 `server/.env`、`server/dist`、`web/dist`、`server/storage`、`.runtime/`、`data/` 之类提交进仓库。
+9. **Docker / Back4App 部署**：根目录 `Dockerfile` 按新栈构建（`npm ci` → `prisma generate` → `npm run build`），入口 `server/docker-entrypoint.sh` 先 `prisma db push`（`npm run db:deploy`）再启动；容器需要外部 MySQL（`DATABASE_URL`）与 ≥32 位 `SESSION_SECRET`，Back4App 面板端口要手动填 `4173`。旧零依赖版 `server.mjs/src/public` 已被 `.dockerignore` 排除，不要再拿旧 Dockerfile 思路部署。详见 `DEPLOYMENT.md`。
 
 ## Git 工作流
 

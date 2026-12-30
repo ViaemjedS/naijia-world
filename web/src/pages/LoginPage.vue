@@ -32,7 +32,7 @@ async function submit(): Promise<void> {
   ok.value = false;
   const name = username.value.trim();
   const pass = password.value;
-  if (!name) { error.value = '请填写领主名。'; return; }
+  if (!name) { error.value = '请填写账号。'; return; }
   if (!pass) { error.value = '请填写登录口令。'; return; }
   submitting.value = true;
   try {
@@ -56,12 +56,12 @@ async function submit(): Promise<void> {
     <section class="auth-card">
       <p class="auth-kicker">欢迎回来</p>
       <h1>凭名册入席</h1>
-      <p class="auth-lead">只有登记在册的领主才能进入奶家世界，请用领主名与登录口令登录。</p>
+      <p class="auth-lead">只有登记在册的领主才能进入奶家世界，请用<strong>账号</strong>与登录口令登录（昵称不能用于登录）。</p>
 
       <form novalidate autocomplete="on" @submit.prevent="submit">
         <div class="auth-field">
-          <label for="loginUsername">领主名</label>
-          <input id="loginUsername" v-model="username" class="auth-input" name="username" type="text" maxlength="16" autocomplete="username" placeholder="你登记时的领主名" required>
+          <label for="loginUsername">账号</label>
+          <input id="loginUsername" v-model="username" class="auth-input" name="username" type="text" maxlength="16" autocomplete="username" placeholder="你登记时的账号" required>
         </div>
         <div class="auth-field">
           <label for="loginPassword">登录口令</label>

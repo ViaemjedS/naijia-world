@@ -104,7 +104,8 @@ socialRouter.post('/profile', async (req: Request, res: Response) => {
   const body = req.body || {};
   const current = await prisma.user.findUnique({ where: { id: userId }, select: { avatar: true } });
   const oldAvatar = current?.avatar || '';
-  const patch: { signature?: unknown; avatar?: unknown } = {};
+  const patch: { signature?: unknown; avatar?: unknown; nickname?: unknown } = {};
+  if (body.nickname !== undefined) patch.nickname = body.nickname;
   if (body.signature !== undefined) patch.signature = body.signature;
   let uploaded = '';
   if (body.avatarData) {

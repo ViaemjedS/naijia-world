@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import AppAvatar from '../components/AppAvatar.vue';
 import AppIcon from '../components/AppIcon.vue';
 import TabBar from '../components/TabBar.vue';
+import { displayName } from '../lib/display';
 import { useAuthStore } from '../stores/auth';
 import { useChatStore } from '../stores/chat';
 import '../styles/app.css';
@@ -13,7 +14,7 @@ const auth = useAuthStore();
 const chat = useChatStore();
 
 const me = computed(() => chat.me);
-const username = computed(() => me.value?.username || auth.user?.username || '领主');
+const username = computed(() => displayName(me.value || auth.user, '领主'));
 
 const greeting = computed(() => {
   const hour = new Date().getHours();
@@ -53,7 +54,7 @@ const recent = computed<RecentItem[]>(() => {
       key: `d:${friend.id}`,
       type: 'direct',
       id: friend.id,
-      name: friend.username,
+      name: displayName(friend),
       avatar: friend.avatar,
       preview: `${mine ? '我：' : ''}${friend.lastMessage.text}`,
       ts: friend.lastMessage.ts,

@@ -10,6 +10,7 @@ const route = useRoute();
 const router = useRouter();
 
 const username = ref('');
+const nickname = ref('');
 const password = ref('');
 const confirm = ref('');
 const inviteCode = ref('');
@@ -33,15 +34,18 @@ async function submit(): Promise<void> {
   error.value = '';
   ok.value = false;
   const name = username.value.trim();
+  const nick = nickname.value.trim();
   const pass = password.value;
   const code = inviteCode.value.trim();
-  if (!name) { error.value = '请填写领主名。'; return; }
+  if (!name) { error.value = '请填写账号。'; return; }
+  if (!nick) { error.value = '请填写昵称。'; return; }
+  if ([...nick].length > 16) { error.value = '昵称最多 16 个字。'; return; }
   if (pass.length < 8) { error.value = '登录口令至少需要 8 位。'; return; }
   if (pass !== confirm.value) { error.value = '两次输入的登录口令不一致。'; return; }
   if (!code) { error.value = '请填写邀请口令。'; return; }
   submitting.value = true;
   try {
-    await auth.register({ username: name, password: pass, inviteCode: code });
+    await auth.register({ username: name, nickname: nick, password: pass, inviteCode: code });
     ok.value = true;
     await router.replace(next.value);
   } catch (err) {
@@ -61,12 +65,18 @@ async function submit(): Promise<void> {
     <section class="auth-card">
       <p class="auth-kicker">新领主登记</p>
       <h1>登记领主名册</h1>
-      <p class="auth-lead">奶家世界仅向受邀领主开放。请凭主人发来的<strong>一次性邀请口令</strong>注册，之后用领主名与登录口令登录。</p>
+      <p class="auth-lead">奶家世界仅向受邀领主开放。请凭主人发来的<strong>一次性邀请口令</strong>注册：账号用于登录，昵称展示给其他人。</p>
 
       <form novalidate autocomplete="on" @submit.prevent="submit">
         <div class="auth-field">
-          <label for="regUsername">领主名</label>
-          <input id="regUsername" v-model="username" class="auth-input" name="username" type="text" maxlength="16" autocomplete="username" placeholder="2–16 位中文、字母或数字" required>
+          <label for="regUsername">账号</label>
+          <input id="regUsername" v-model="username" class="auth-input" name="username" type="text" maxlength="16" autocomplete="username" placeholder="2–16 位中文、字母或数字，用于登录" required>
+          <p class="auth-hint">仅用于登录，不会展示给其他人，注册后不可修改。</p>
+        </div>
+        <div class="auth-field">
+          <label for="regNickname">昵称</label>
+          <input id="regNickname" v-model="nickname" class="auth-input" name="nickname" type="text" maxlength="16" autocomplete="nickname" placeholder="1–16 个字，展示给其他人" required>
+          <p class="auth-hint">在聊天、好友与群聊里展示的名称，之后可在「我的」里修改。</p>
         </div>
         <div class="auth-field">
           <label for="regPassword">登录口令</label>

@@ -5,6 +5,7 @@ import { api, ApiError } from '../api/http';
 export interface ChatProfile {
   id: string;
   username: string;
+  nickname: string;
   avatar: string;
   signature: string;
 }

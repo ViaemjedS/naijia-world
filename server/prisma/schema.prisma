@@ -10,6 +10,7 @@ datasource db {
 model User {
   id             String    @id @default(uuid()) @db.VarChar(36)
   username       String    @unique @db.VarChar(32)
+  nickname       String    @default("") @db.VarChar(24)
   salt           String    @db.VarChar(64)
   hash           String    @db.VarChar(128)
   friendCode     String    @unique @db.VarChar(16)

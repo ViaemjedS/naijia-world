@@ -166,6 +166,7 @@ export async function changeAdminPassword(username: string, currentPassword: unk
 export interface AdminUserRow {
   id: string;
   username: string;
+  nickname: string;
   friendCode: string;
   signature: string;
   createdAt: string;
@@ -216,6 +217,7 @@ export async function listAdminUsers(query: { q?: unknown; status?: unknown; pag
   if (q) {
     where.OR = [
       { username: { contains: q } },
+      { nickname: { contains: q } },
       { friendCode: { contains: q.toUpperCase() } },
       { id: q },
     ];
@@ -231,6 +233,7 @@ export async function listAdminUsers(query: { q?: unknown; status?: unknown; pag
       select: {
         id: true,
         username: true,
+        nickname: true,
         friendCode: true,
         signature: true,
         createdAt: true,
@@ -256,6 +259,7 @@ export async function listAdminUsers(query: { q?: unknown; status?: unknown; pag
     rows: rows.map((row) => ({
       id: row.id,
       username: row.username,
+      nickname: row.nickname || row.username,
       friendCode: row.friendCode,
       signature: row.signature,
       createdAt: row.createdAt.toISOString(),

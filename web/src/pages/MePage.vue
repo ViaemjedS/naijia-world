@@ -5,6 +5,7 @@ import AppAvatar from '../components/AppAvatar.vue';
 import AppIcon from '../components/AppIcon.vue';
 import TabBar from '../components/TabBar.vue';
 import { api } from '../api/http';
+import { displayName } from '../lib/display';
 import { fileToAvatarDataUrl } from '../lib/avatar';
 import { useToast } from '../composables/useToast';
 import { useAuthStore } from '../stores/auth';
@@ -19,7 +20,8 @@ const router = useRouter();
 const { toast, notify } = useToast();
 
 const me = computed(() => chatStore.me);
-const username = computed(() => me.value?.username || auth.user?.username || '领主');
+const username = computed(() => displayName(me.value || auth.user, '领主'));
+const account = computed(() => me.value?.username || auth.user?.username || '');
 const signature = computed(() => me.value?.signature || '');
 const friendCode = computed(() => me.value?.code || '');
 const avatar = computed(() => me.value?.avatar || '');
@@ -33,6 +35,11 @@ const sigOpen = ref(false);
 const sigDraft = ref('');
 const sigBusy = ref(false);
 const sigError = ref('');
+
+const nickOpen = ref(false);
+const nickDraft = ref('');
+const nickBusy = ref(false);
+const nickError = ref('');
 
 function pickAvatar(): void {
   if (uploading.value) return;
@@ -73,6 +80,32 @@ async function copyCode(): Promise<void> {
     area.remove();
   }
   notify('ID 码已复制');
+}
+
+function openNick(): void {
+  nickDraft.value = username.value;
+  nickError.value = '';
+  nickOpen.value = true;
+}
+
+async function saveNick(): Promise<void> {
+  if (nickBusy.value) return;
+  const next = nickDraft.value.trim();
+  const count = [...next].length;
+  if (count < 1) { nickError.value = '昵称不能为空。'; return; }
+  if (count > 16) { nickError.value = '昵称最多 16 个字。'; return; }
+  nickBusy.value = true;
+  nickError.value = '';
+  try {
+    await api('/api/social/profile', { method: 'POST', body: { nickname: next } });
+    await Promise.all([chatStore.refresh(), auth.fetchMe(true)]);
+    nickOpen.value = false;
+    notify('昵称已修改');
+  } catch (error) {
+    nickError.value = error instanceof Error ? error.message : '保存失败';
+  } finally {
+    nickBusy.value = false;
+  }
 }
 
 function openSig(): void {
@@ -120,6 +153,7 @@ async function logout(): Promise<void> {
           </button>
           <div class="me-info">
             <h2>{{ username }}</h2>
+            <p v-if="account" class="me-account">账号：{{ account }}</p>
             <p class="me-sign">{{ signature || '还没有个性签名，点下方「编辑签名」写一句吧。' }}</p>
           </div>
         </div>
@@ -138,6 +172,11 @@ async function logout(): Promise<void> {
       </section>
 
       <section class="me-menu" aria-label="设置">
+        <button type="button" class="me-menu-item" @click="openNick">
+          <span class="me-menu-ic"><AppIcon name="user" :size="19" /></span>
+          <span class="me-menu-text">修改昵称</span>
+          <AppIcon name="right" :size="16" class="me-menu-arrow" />
+        </button>
         <button type="button" class="me-menu-item" @click="openSig">
           <span class="me-menu-ic"><AppIcon name="edit" :size="19" /></span>
           <span class="me-menu-text">编辑个性签名</span>
@@ -168,6 +207,27 @@ async function logout(): Promise<void> {
       <footer class="app-foot">奶家世界 · 本地版 0.3</footer>
     </div>
     <TabBar />
+
+    <div v-if="nickOpen" class="nj-sheet-mask" @click.self="nickOpen = false">
+      <div class="nj-sheet nj-sheet-sm" role="dialog" aria-modal="true" aria-label="修改昵称">
+        <header class="nj-sheet-head">
+          <h3>修改昵称</h3>
+          <button type="button" class="nj-sheet-close" aria-label="关闭" @click="nickOpen = false"><AppIcon name="close" :size="18" /></button>
+        </header>
+        <div class="nj-sheet-body">
+          <label class="nj-field">
+            <span class="nj-label">昵称</span>
+            <input v-model="nickDraft" class="nj-input" type="text" maxlength="16" placeholder="1–16 个字，展示给其他人" autocomplete="nickname">
+          </label>
+          <p class="nj-hint">已输入 {{ [...nickDraft.trim()].length }} / 16 · 账号「{{ account }}」仅用于登录，不会被修改。</p>
+          <p v-if="nickError" class="nj-error">{{ nickError }}</p>
+        </div>
+        <footer class="nj-sheet-foot">
+          <button type="button" class="nj-btn nj-btn-soft" @click="nickOpen = false">取消</button>
+          <button type="button" class="nj-btn nj-btn-primary" :disabled="nickBusy" @click="saveNick">{{ nickBusy ? '保存中…' : '保存' }}</button>
+        </footer>
+      </div>
+    </div>
 
     <div v-if="sigOpen" class="nj-sheet-mask" @click.self="sigOpen = false">
       <div class="nj-sheet nj-sheet-sm" role="dialog" aria-modal="true" aria-label="编辑个性签名">

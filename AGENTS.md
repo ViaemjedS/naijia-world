@@ -38,7 +38,7 @@
 |---|---|
 | `server/src/app.ts` / `index.ts` | Express 装配、静态托管 `web/dist`、错误处理 / 启动、20s 心跳与清理定时器 |
 | `server/src/routes/` | `auth.ts`、`rooms.ts`、`social.ts`、`admin.ts` |
-| `server/src/services/` | `authService` 账号与会话、`inviteService` 邀请口令、`roomService` 房间与对局、`socialService` 好友/群/消息/SSE/输入中/已读、`adminService` 管理后台 |
+| `server/src/services/` | `authService` 账号（username 登录）/ 昵称（nickname 展示）与会话、`inviteService` 邀请口令、`roomService` 房间与对局、`socialService` 好友/群/消息/SSE/输入中/已读、`adminService` 管理后台 |
 | `server/src/lib/` | `adminGuard` 管理员登录限速、`rateLimit`、`errors`（`HttpError` 带可选 `details`） |
 | `server/src/cli/` | `invite.ts`、`admin.ts`（维护 CLI） |
 | `server/prisma/schema.prisma` | 全部数据模型 |

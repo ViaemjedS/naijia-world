@@ -5,6 +5,7 @@ import AppAvatar from '../components/AppAvatar.vue';
 import AppIcon from '../components/AppIcon.vue';
 import TabBar from '../components/TabBar.vue';
 import { api, ApiError } from '../api/http';
+import { displayName } from '../lib/display';
 import { fileToAvatarDataUrl } from '../lib/avatar';
 import { useToast } from '../composables/useToast';
 import { useAuthStore } from '../stores/auth';
@@ -96,7 +97,7 @@ const conversations = computed<ConvItem[]>(() => {
         key: `d:${friend.id}`,
         type: 'direct',
         id: friend.id,
-        name: friend.username,
+        name: displayName(friend),
         avatar: friend.avatar,
         preview: friend.lastMessage
           ? `${mine ? '我：' : ''}${friend.lastMessage.text}`
@@ -163,7 +164,7 @@ let lastTypingKey = '';
 let lastTypingAt = 0;
 
 const headerName = computed(() => {
-  if (active.value?.type === 'direct') return activeFriend.value?.username || partner.value?.username || '私聊';
+  if (active.value?.type === 'direct') return displayName(activeFriend.value || partner.value, '私聊');
   return activeGroup.value?.name || groupMeta.value?.name || '群聊';
 });
 
@@ -644,7 +645,7 @@ function toggleAdmin(member: GroupMember): void {
 }
 
 function kickMember(member: GroupMember): void {
-  if (!window.confirm(`确定把「${member.username}」移出群聊吗？`)) return;
+  if (!window.confirm(`确定把「${displayName(member)}」移出群聊吗？`)) return;
   void groupAction('/api/social/groups/kick', { id: currentGroupId(), userId: member.id }, '已移出群聊');
 }
 
@@ -665,7 +666,7 @@ function dissolveCurrentGroup(): void {
 }
 
 function inviteFriend(friend: ChatProfile): void {
-  void groupAction('/api/social/groups/invite', { id: currentGroupId(), userId: friend.id }, `已邀请 ${friend.username}`, () => {
+  void groupAction('/api/social/groups/invite', { id: currentGroupId(), userId: friend.id }, `已邀请 ${displayName(friend)}`, () => {
     invitedIds.value = [...invitedIds.value, friend.id];
   });
 }
@@ -694,7 +695,7 @@ const contactFriend = computed(() => activeFriend.value);
 function removeFriend(): void {
   const friend = activeFriend.value;
   if (!friend) return;
-  if (!window.confirm(`确定解除与「${friend.username}」的好友关系吗？`)) return;
+  if (!window.confirm(`确定解除与「${displayName(friend)}」的好友关系吗？`)) return;
   void (async () => {
     try {
       await api('/api/social/friends/remove', { method: 'POST', body: { id: friend.id } });
@@ -766,9 +767,9 @@ onUnmounted(() => {
 
           <div class="chat-list-scroll">
             <div v-for="req in incomingRequests" :key="'fr' + req.id" class="chat-notice">
-              <AppAvatar :name="req.from.username" :avatar="req.from.avatar" :size="38" :seed="req.from.id" />
+              <AppAvatar :name="displayName(req.from)" :avatar="req.from.avatar" :size="38" :seed="req.from.id" />
               <div class="chat-notice-body">
-                <b>{{ req.from.username }}</b>
+                <b>{{ displayName(req.from) }}</b>
                 <small>请求加你为好友{{ req.note ? '：' + req.note : '' }}</small>
               </div>
               <div class="chat-notice-actions">
@@ -780,7 +781,7 @@ onUnmounted(() => {
             <div v-for="inv in groupInvites" :key="'gi' + inv.id" class="chat-notice">
               <AppAvatar :name="inv.group.name" :avatar="inv.group.avatar" :size="38" group :seed="inv.group.id" />
               <div class="chat-notice-body">
-                <b>{{ inv.from.username }} 邀请你加入「{{ inv.group.name }}」</b>
+                <b>{{ displayName(inv.from) }} 邀请你加入「{{ inv.group.name }}」</b>
                 <small>{{ inv.group.memberCount }} 人 · 群主 {{ inv.group.ownerName }}</small>
               </div>
               <div class="chat-notice-actions">
@@ -1058,9 +1059,9 @@ onUnmounted(() => {
             <h4>成员（{{ infoGroup.members.length }}）</h4>
             <div class="member-list">
               <div v-for="member in sortedMembers" :key="member.id" class="member-row">
-                <AppAvatar :name="member.username" :avatar="member.avatar" :size="36" :seed="member.id" />
+                <AppAvatar :name="displayName(member)" :avatar="member.avatar" :size="36" :seed="member.id" />
                 <div class="member-main">
-                  <b>{{ member.username }}<em v-if="member.id === meId" class="member-me">我</em></b>
+                  <b>{{ displayName(member) }}<em v-if="member.id === meId" class="member-me">我</em></b>
                   <small>
                     <span v-if="member.role === 'owner'" class="role-tag owner">群主</span>
                     <span v-else-if="member.role === 'admin'" class="role-tag admin">管理员</span>
@@ -1080,8 +1081,8 @@ onUnmounted(() => {
             <h4>邀请好友</h4>
             <div v-if="invitableFriends.length" class="invite-list">
               <div v-for="friend in invitableFriends" :key="friend.id" class="member-row">
-                <AppAvatar :name="friend.username" :avatar="friend.avatar" :size="36" :seed="friend.id" />
-                <div class="member-main"><b>{{ friend.username }}</b></div>
+                <AppAvatar :name="displayName(friend)" :avatar="friend.avatar" :size="36" :seed="friend.id" />
+                <div class="member-main"><b>{{ displayName(friend) }}</b></div>
                 <button
                   type="button"
                   class="nj-btn nj-btn-soft nj-btn-xs"
@@ -1113,8 +1114,8 @@ onUnmounted(() => {
         </header>
         <div class="nj-sheet-body">
           <div v-if="contactFriend" class="contact-card">
-            <AppAvatar :name="contactFriend.username" :avatar="contactFriend.avatar" :size="64" :seed="contactFriend.id" />
-            <b>{{ contactFriend.username }}</b>
+            <AppAvatar :name="displayName(contactFriend)" :avatar="contactFriend.avatar" :size="64" :seed="contactFriend.id" />
+            <b>{{ displayName(contactFriend) }}</b>
             <p>{{ contactFriend.signature || '这位领主还没有留下签名。' }}</p>
           </div>
           <p v-else class="group-hint">该好友已不在你的好友列表中。</p>

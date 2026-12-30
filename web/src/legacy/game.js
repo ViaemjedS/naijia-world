@@ -79,6 +79,22 @@ function sessionRemove(key) {
   try { sessionStorage.removeItem(key); } catch { /* private mode */ }
 }
 
+async function loadNickname() {
+  if (state.name) return;
+  try {
+    const response = await fetch('/api/auth/me');
+    const data = await response.json();
+    const name = data?.user?.nickname || data?.user?.username || '';
+    if (name && !state.name) {
+      state.name = String(name).slice(0, 12);
+      const input = $('#homeName');
+      if (input && !input.value.trim()) input.value = state.name;
+    }
+  } catch {
+    /* 未登录或接口不可用时保持空，由玩家自行填写 */
+  }
+}
+
 function initClientIdentity() {
   // Each tab gets its own seat identity, so two local tabs can join the same room as two players.
   // sessionStorage survives refresh and disconnects within that tab.
@@ -2025,6 +2041,7 @@ async function init() {
   initClientIdentity();
   initMapPan();
   renderHome();
+  void loadNickname();
   const resumed = await tryResumeRoom();
   if (!resumed) {
     const autoDemo = new URLSearchParams(location.search).get('demo') === '1';

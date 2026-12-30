@@ -17,6 +17,7 @@ interface Overview {
 interface UserRow {
   id: string;
   username: string;
+  nickname: string;
   friendCode: string;
   signature: string;
   createdAt: string;
@@ -374,10 +375,17 @@ async function runConfirm(): Promise<void> {
   }
 }
 
+/** 后台展示用户：昵称（账号）——昵称与账号相同时只显示一次。 */
+function userLabel(user: { username: string; nickname?: string | null }): string {
+  const nick = (user.nickname || '').trim();
+  if (!nick || nick === user.username) return user.username;
+  return `${nick}（账号 ${user.username}）`;
+}
+
 function askDisableUser(user: UserRow): void {
   askConfirm({
     title: '停用账号',
-    message: `停用「${user.username}」后，对方会被立即强制下线并无法再登录；好友、群聊与消息数据都会保留，可随时恢复。`,
+    message: `停用「${userLabel(user)}」后，对方会被立即强制下线并无法再登录；好友、群聊与消息数据都会保留，可随时恢复。`,
     confirmText: '停用',
     danger: true,
     run: async () => {
@@ -401,12 +409,12 @@ async function restoreUser(user: UserRow): Promise<void> {
 function askDeleteUser(user: UserRow): void {
   askConfirm({
     title: '永久删除账号',
-    message: `确定永久删除「${user.username}」吗？对方的好友关系、私聊与群聊消息、所在群成员身份以及名下创建的群聊都会一并删除，无法恢复。`,
+    message: `确定永久删除「${userLabel(user)}」吗？对方的好友关系、私聊与群聊消息、所在群成员身份以及名下创建的群聊都会一并删除，无法恢复。`,
     confirmText: '永久删除',
     danger: true,
     run: async () => {
       await adminApi(`/api/admin/users/${user.id}`, { method: 'DELETE' });
-      notify(`已删除账号「${user.username}」`);
+      notify(`已删除账号「${userLabel(user)}」`);
       if (users.value.length === 1 && userPage.value > 1) userPage.value -= 1;
       await Promise.all([loadUsers(), loadStats()]);
     },
@@ -777,7 +785,7 @@ onMounted(async () => {
         <section v-if="tab === 'users'" class="adm-panel">
           <div class="adm-toolbar">
             <form class="adm-search" @submit.prevent="submitUserSearch">
-              <input v-model="userQuery" type="search" maxlength="32" placeholder="搜索领主名或 ID 码" aria-label="搜索用户">
+              <input v-model="userQuery" type="search" maxlength="32" placeholder="搜索昵称、账号或 ID 码" aria-label="搜索用户">
               <button type="submit">搜索</button>
             </form>
             <div class="adm-seg" role="group" aria-label="账号状态筛选">
@@ -792,10 +800,11 @@ onMounted(async () => {
           <div v-else class="adm-list">
             <article v-for="u in users" :key="u.id" class="adm-user" :class="{ off: !!u.disabledAt }" :data-user="u.username">
               <div class="adm-user-main">
-                <div class="adm-user-avatar" aria-hidden="true">{{ u.username.slice(0, 1) }}</div>
+                <div class="adm-user-avatar" aria-hidden="true">{{ (u.nickname || u.username).slice(0, 1) }}</div>
                 <div class="adm-user-info">
                   <div class="adm-user-line">
-                    <b>{{ u.username }}</b>
+                    <b>{{ u.nickname || u.username }}</b>
+                    <span v-if="u.nickname && u.nickname !== u.username" class="adm-user-account">账号 {{ u.username }}</span>
                     <span v-if="u.disabledAt" class="adm-badge adm-badge-off">已停用</span>
                     <span v-else class="adm-badge adm-badge-on">正常</span>
                   </div>
@@ -925,7 +934,7 @@ onMounted(async () => {
       <div class="adm-modal" role="dialog" aria-modal="true" aria-label="重置登录口令">
         <template v-if="!pwDone">
           <h3>重置登录口令</h3>
-          <p>为用户「{{ pwTarget.username }}」设置新的登录口令。重置后对方会被强制下线，需用新口令重新登录。</p>
+          <p>为用户「{{ userLabel(pwTarget) }}」设置新的登录口令。重置后对方会被强制下线，需用新口令重新登录。</p>
           <div class="adm-pw-row">
             <input v-model="pwValue" class="adm-input" type="text" maxlength="72" autocomplete="off" spellcheck="false" aria-label="新口令">
             <button type="button" class="adm-btn adm-btn-soft adm-btn-sm" @click="fillRandomPw">随机生成</button>
@@ -939,7 +948,7 @@ onMounted(async () => {
         </template>
         <template v-else>
           <h3>口令已重置</h3>
-          <p>请复制下方新口令发给「{{ pwTarget.username }}」，关闭后无法再次查看：</p>
+          <p>请复制下方新口令发给「{{ userLabel(pwTarget) }}」，关闭后无法再次查看：</p>
           <div class="adm-result-code">
             <code>{{ pwValue }}</code>
             <button type="button" class="adm-btn adm-btn-soft adm-btn-sm" @click="copyText(pwValue, '新口令已复制')">复制</button>

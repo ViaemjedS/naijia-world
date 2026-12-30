@@ -20,8 +20,14 @@ export type GroupRole = 'owner' | 'admin' | 'member';
 export interface Profile {
   id: string;
   username: string;
+  nickname: string;
   avatar: string;
   signature: string;
+}
+
+/** 展示名：优先昵称，历史数据没有昵称时回退为账号。 */
+function displayNameOf(user: { username: string; nickname?: string | null }): string {
+  return (user.nickname || '').trim() || user.username;
 }
 
 function cleanText(value: unknown, max: number): string {
@@ -79,8 +85,14 @@ const pairOf = (a: string, b: string): [string, string] => (a < b ? [a, b] : [b,
 const directKey = (a: string, b: string): string => `d:${pairOf(a, b).join(':')}`;
 const groupKey = (groupId: string): string => `g:${groupId}`;
 
-function toProfile(user: { id: string; username: string; avatar: string; signature: string }): Profile {
-  return { id: user.id, username: user.username, avatar: user.avatar || '', signature: user.signature || '' };
+function toProfile(user: { id: string; username: string; nickname?: string | null; avatar: string; signature: string }): Profile {
+  return {
+    id: user.id,
+    username: user.username,
+    nickname: displayNameOf(user),
+    avatar: user.avatar || '',
+    signature: user.signature || '',
+  };
 }
 
 // ---------- SSE：会客厅变更广播 ----------
@@ -211,13 +223,13 @@ export async function sendTyping(userId: string, input: { withId?: unknown; grou
     throw badRequest('缺少会话对象。');
   }
   if (!recipients.length) return { ok: true };
-  const me = await prisma.user.findUnique({ where: { id: userId }, select: { username: true } });
+  const me = await prisma.user.findUnique({ where: { id: userId }, select: { username: true, nickname: true } });
   const map = typingState.get(key) || new Map<string, TypingEntry>();
   const now = Date.now();
   for (const [id, entry] of map) {
     if (now - entry.at > TYPING_TTL_MS) map.delete(id);
   }
-  map.set(userId, { id: userId, name: me?.username || '某位领主', at: now });
+  map.set(userId, { id: userId, name: me ? displayNameOf(me) : '某位领主', at: now });
   typingState.set(key, map);
   pushTyping(key, recipients);
   return { ok: true };
@@ -255,7 +267,7 @@ async function countFriends(userId: string): Promise<number> {
 }
 
 async function getProfile(userId: string): Promise<Profile> {
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, username: true, avatar: true, signature: true } });
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, username: true, nickname: true, avatar: true, signature: true } });
   if (!user) throw notFound('没有找到这位领主。');
   return toProfile(user);
 }
@@ -366,7 +378,7 @@ function requireManager(group: GroupLike, userId: string): 'owner' | 'admin' {
 export async function getSnapshot(userId: string) {
   const meRow = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, username: true, avatar: true, signature: true, friendCode: true },
+    select: { id: true, username: true, nickname: true, avatar: true, signature: true, friendCode: true },
   });
   if (!meRow) throw notFound('没有找到这位领主。');
   const me = { ...toProfile(meRow), code: meRow.friendCode };
@@ -376,7 +388,7 @@ export async function getSnapshot(userId: string) {
   });
   const friendIds = pairs.map((p) => (p.lowId === userId ? p.highId : p.lowId));
   const friendUsers = friendIds.length
-    ? await prisma.user.findMany({ where: { id: { in: friendIds } }, select: { id: true, username: true, avatar: true, signature: true } })
+    ? await prisma.user.findMany({ where: { id: { in: friendIds } }, select: { id: true, username: true, nickname: true, avatar: true, signature: true } })
     : [];
   const friends = await Promise.all(friendUsers.map(async (u) => {
     const key = directKey(userId, u.id);
@@ -385,19 +397,19 @@ export async function getSnapshot(userId: string) {
   }));
   friends.sort((a, b) => {
     const delta = (b.lastMessage?.ts || 0) - (a.lastMessage?.ts || 0);
-    return delta !== 0 ? delta : a.username.localeCompare(b.username, 'zh');
+    return delta !== 0 ? delta : displayNameOf(a).localeCompare(displayNameOf(b), 'zh');
   });
 
   const [incomingRows, outgoingRows] = await Promise.all([
     prisma.friendRequest.findMany({
       where: { toId: userId },
       orderBy: { createdAt: 'desc' },
-      include: { from: { select: { id: true, username: true, avatar: true, signature: true } } },
+      include: { from: { select: { id: true, username: true, nickname: true, avatar: true, signature: true } } },
     }),
     prisma.friendRequest.findMany({
       where: { fromId: userId },
       orderBy: { createdAt: 'desc' },
-      include: { to: { select: { id: true, username: true, avatar: true, signature: true } } },
+      include: { to: { select: { id: true, username: true, nickname: true, avatar: true, signature: true } } },
     }),
   ]);
 
@@ -411,7 +423,7 @@ export async function getSnapshot(userId: string) {
     : [];
   const groupMemberUserIds = [...new Set(groupRows.flatMap((g) => g.members.map((m) => m.userId)))];
   const groupUsers = groupMemberUserIds.length
-    ? await prisma.user.findMany({ where: { id: { in: groupMemberUserIds } }, select: { id: true, username: true, avatar: true, signature: true } })
+    ? await prisma.user.findMany({ where: { id: { in: groupMemberUserIds } }, select: { id: true, username: true, nickname: true, avatar: true, signature: true } })
     : [];
   const userMap = new Map(groupUsers.map((u) => [u.id, u]));
 
@@ -436,7 +448,7 @@ export async function getSnapshot(userId: string) {
           muted: Boolean(m.muted),
           joinedAt: m.joinedAt.getTime(),
         })),
-      lastMessage: last ? { ...last, name: userMap.get(last.from)?.username || '已离开的领主' } : null,
+      lastMessage: last ? { ...last, name: (userMap.get(last.from) && displayNameOf(userMap.get(last.from)!)) || '已离开的领主' } : null,
       unread,
     };
   }));
@@ -446,7 +458,7 @@ export async function getSnapshot(userId: string) {
     where: { toId: userId },
     orderBy: { createdAt: 'desc' },
     include: {
-      from: { select: { id: true, username: true, avatar: true, signature: true } },
+      from: { select: { id: true, username: true, nickname: true, avatar: true, signature: true } },
       group: { include: { members: { select: { userId: true } } } },
     },
   });
@@ -460,7 +472,7 @@ export async function getSnapshot(userId: string) {
       avatar: invite.group.avatar || 'preset:castle',
       intro: invite.group.intro || '',
       memberCount: invite.group.members.length,
-      ownerName: userMap.get(invite.group.ownerId)?.username || invite.group.ownerId,
+      ownerName: (userMap.get(invite.group.ownerId) && displayNameOf(userMap.get(invite.group.ownerId)!)) || invite.group.ownerId,
     },
   }));
 
@@ -477,8 +489,17 @@ export async function getSnapshot(userId: string) {
   };
 }
 
-export async function setProfile(userId: string, patch: { signature?: unknown; avatar?: unknown } = {}): Promise<Profile> {
-  const data: { signature?: string; avatar?: string } = {};
+export async function setProfile(userId: string, patch: { signature?: unknown; avatar?: unknown; nickname?: unknown } = {}): Promise<Profile> {
+  const data: { signature?: string; avatar?: string; nickname?: string } = {};
+  if (patch.nickname !== undefined) {
+    const raw = String(patch.nickname ?? '')
+      .replace(/[\u0000-\u001f\u007f]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const count = [...raw].length;
+    if (count < 1 || count > 16) throw badRequest('昵称需为 1–16 个字。');
+    data.nickname = raw;
+  }
   if (patch.signature !== undefined) data.signature = cleanMultiline(patch.signature, 80);
   if (patch.avatar !== undefined) {
     const avatar = String(patch.avatar ?? '').trim();
@@ -486,8 +507,8 @@ export async function setProfile(userId: string, patch: { signature?: unknown; a
     data.avatar = avatar;
   }
   const user = Object.keys(data).length
-    ? await prisma.user.update({ where: { id: userId }, data, select: { id: true, username: true, avatar: true, signature: true } })
-    : await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { id: true, username: true, avatar: true, signature: true } });
+    ? await prisma.user.update({ where: { id: userId }, data, select: { id: true, username: true, nickname: true, avatar: true, signature: true } })
+    : await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { id: true, username: true, nickname: true, avatar: true, signature: true } });
   notifySocial();
   return toProfile(user);
 }
@@ -496,7 +517,7 @@ export async function requestFriend(fromId: string, rawCode: unknown, rawNote: u
   const code = normalizeUserCode(rawCode);
   if (code.length !== 8) throw notFound('没有找到这个 ID 码对应的领主，请核对后再试。');
   const formatted = `${code.slice(0, 4)}-${code.slice(4)}`;
-  const target = await prisma.user.findUnique({ where: { friendCode: formatted }, select: { id: true, username: true, avatar: true, signature: true } });
+  const target = await prisma.user.findUnique({ where: { friendCode: formatted }, select: { id: true, username: true, nickname: true, avatar: true, signature: true } });
   if (!target) throw notFound('没有找到这个 ID 码对应的领主，请核对后再试。');
   if (target.id === fromId) throw badRequest('不能添加自己为好友。');
   if (await areFriends(fromId, target.id)) throw conflict('你们已经是好友了。');
@@ -717,14 +738,14 @@ export async function dissolveGroup(actorId: string, groupId: string) {
 async function enrichedMessage(message: { id: string; senderId: string; text: string; createdAt: Date }) {
   const sender = await prisma.user.findUnique({
     where: { id: message.senderId },
-    select: { username: true, avatar: true },
+    select: { username: true, nickname: true, avatar: true },
   });
   return {
     id: message.id,
     from: message.senderId,
     text: message.text,
     ts: message.createdAt.getTime(),
-    name: sender?.username || '已离开的领主',
+    name: (sender && displayNameOf(sender)) || '已离开的领主',
     avatar: sender?.avatar || '',
   };
 }
@@ -777,7 +798,7 @@ export async function listMessages(userId: string, options: { withId?: string; g
     group = { id: g.id, name: g.name, avatar: g.avatar || 'preset:castle' };
   } else if (withId) {
     if (withId === userId) throw badRequest('无效的会话。');
-    const other = await prisma.user.findUnique({ where: { id: withId }, select: { id: true, username: true, avatar: true, signature: true } });
+    const other = await prisma.user.findUnique({ where: { id: withId }, select: { id: true, username: true, nickname: true, avatar: true, signature: true } });
     if (!other) throw notFound('没有找到这位领主。');
     if (!(await areFriends(userId, withId))) throw forbidden('你们还不是好友，无法查看私聊。');
     key = directKey(userId, withId);
@@ -792,7 +813,7 @@ export async function listMessages(userId: string, options: { withId?: string; g
 
   const senderIds = [...new Set(rawMessages.map((m) => m.senderId))];
   const senders = senderIds.length
-    ? await prisma.user.findMany({ where: { id: { in: senderIds } }, select: { id: true, username: true, avatar: true } })
+    ? await prisma.user.findMany({ where: { id: { in: senderIds } }, select: { id: true, username: true, nickname: true, avatar: true } })
     : [];
   const senderMap = new Map(senders.map((u) => [u.id, u]));
   const isGroupKey = key.startsWith('g:');
@@ -814,7 +835,7 @@ export async function listMessages(userId: string, options: { withId?: string; g
       from: m.senderId,
       text: m.text,
       ts,
-      name: senderMap.get(m.senderId)?.username || '已离开的领主',
+      name: (senderMap.get(m.senderId) && displayNameOf(senderMap.get(m.senderId)!)) || '已离开的领主',
       avatar: senderMap.get(m.senderId)?.avatar || '',
       // 群聊不展示已读；私聊里自己发出的消息附带对方是否已读
       read: isGroupKey ? false : m.senderId === userId ? partnerLastRead >= ts : true,

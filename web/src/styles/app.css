@@ -813,6 +813,15 @@ body.app-body button {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.me-account {
+  margin: 0 0 4px;
+  color: #9a9a94;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .me-sign {
   margin: 0;
   color: #8c8c87;

@@ -5,6 +5,7 @@ import { api } from '../api/http';
 export interface AuthUser {
   id: string;
   username: string;
+  nickname: string;
 }
 
 export const useAuthStore = defineStore('auth', () => {
@@ -41,7 +42,7 @@ export const useAuthStore = defineStore('auth', () => {
     return data.user;
   }
 
-  async function register(payload: { username: string; password: string; inviteCode: string }): Promise<AuthUser> {
+  async function register(payload: { username: string; nickname: string; password: string; inviteCode: string }): Promise<AuthUser> {
     const data = await api<{ user: AuthUser }>('/api/auth/register', {
       method: 'POST',
       body: payload,

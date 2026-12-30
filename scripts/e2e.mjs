@@ -82,6 +82,7 @@ async function apiPost(cookie, apiPath, body) {
 async function uiRegister(page, username, invite) {
   await page.goto(`${base}/register`, { waitUntil: 'domcontentloaded' });
   await page.fill('#regUsername', username);
+  if (await page.locator('#regNickname').count()) await page.fill('#regNickname', username);
   await page.fill('#regPassword', password);
   await page.fill('#regConfirm', password);
   await page.fill('#regInvite', invite);

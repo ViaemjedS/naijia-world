@@ -216,6 +216,11 @@ socialRouter.post('/typing', async (req, res) => {
   res.json(await social.sendTyping(req.user!.id, { withId: body.with, groupId: body.groupId }));
 });
 
+socialRouter.post('/read', async (req, res) => {
+  const body = req.body || {};
+  res.json(await social.markRead(req.user!.id, { withId: body.with, groupId: body.groupId, ts: body.ts }));
+});
+
 socialRouter.post('/message', async (req, res) => {
   const body = req.body || {};
   if (body.groupId) res.json(await social.sendGroup(req.user!.id, String(body.groupId), body.text));

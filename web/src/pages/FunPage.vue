@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { onMounted, ref } from 'vue';
 import AppIcon from '../components/AppIcon.vue';
 import CgOverlay from '../components/CgOverlay.vue';
 import TabBar from '../components/TabBar.vue';
+import { prefetchGameRuntime, prefetchSoon } from '../lib/prefetch';
 import '../styles/app.css';
 
 defineOptions({ name: 'FunPage' });
@@ -14,6 +15,13 @@ function openCg(): void {
   cgMounted.value = true;
   cgOpen.value = true;
 }
+
+// 趣物页有两张应用卡片：空闲时预取奶歌与奶家争霸的页面分包，点开即进；
+// 奶家争霸的对局脚本在页面挂载后才动态加载，再往后错峰预热，避免抢带宽
+onMounted(() => {
+  prefetchSoon(['/song', '/game'], 500);
+  window.setTimeout(prefetchGameRuntime, 1800);
+});
 </script>
 
 <template>

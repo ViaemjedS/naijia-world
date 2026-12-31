@@ -85,6 +85,9 @@ interface ChatMessage {
   text: string;
   ts: number;
   sender?: { id: string; nickname: string; avatar: string };
+  pending?: boolean;
+  failed?: boolean;
+  localId?: string;
 }
 interface InviteItem {
   id: string;
@@ -182,7 +185,7 @@ const unread = ref(0);
 const sideTab = ref<'chat' | 'library' | 'queue'>('chat');
 const sideOpen = ref(false);
 const chatInput = ref('');
-const chatSending = ref(false);
+let chatTempSeq = 0;
 const skipWait = ref(false);
 const queueingId = ref('');
 const removingItemId = ref('');
@@ -649,10 +652,12 @@ function mergeInvite(inv: InviteItem): void {
 }
 
 function setChat(messages: ChatMessage[]): void {
+  // 保留尚未被服务端确认的乐观消息（发送中 / 失败待重发），避免快照覆盖正在发送的气泡
+  const pendingLocal = chat.value.filter((m) => m.localId && (m.pending || m.failed));
   const list = (messages || []).slice(-MAX_CHAT);
-  chat.value = list;
+  chat.value = [...list, ...pendingLocal.filter((p) => !list.some((m) => m.id === p.localId))];
   chatIdSet.clear();
-  for (const msg of list) chatIdSet.add(msg.id);
+  for (const msg of chat.value) chatIdSet.add(msg.id);
   void nextTick(() => scrollChatToBottom(false));
 }
 
@@ -660,17 +665,46 @@ function appendChatMessage(msg: ChatMessage): void {
   if (!msg || !msg.id || chatIdSet.has(msg.id)) return;
   const box = chatBox.value;
   const atBottom = box ? box.scrollHeight - box.scrollTop - box.clientHeight < 90 : true;
+  const mine = msg.kind === 'user' && msg.sender?.id === meId.value;
+  // 自己刚发的消息经 SSE 回声：优先替换同文本的乐观气泡，避免重复
+  if (mine) {
+    const tempIdx = chat.value.findIndex((m) => m.localId && m.pending && m.text === msg.text);
+    if (tempIdx >= 0) {
+      chatIdSet.delete(chat.value[tempIdx].id);
+      chat.value.splice(tempIdx, 1, { ...msg });
+      chatIdSet.add(msg.id);
+      void nextTick(() => scrollChatToBottom(true));
+      return;
+    }
+  }
   chatIdSet.add(msg.id);
   chat.value.push(msg);
   if (chat.value.length > MAX_CHAT) {
     const removed = chat.value.splice(0, chat.value.length - MAX_CHAT);
     for (const old of removed) chatIdSet.delete(old.id);
   }
-  const mine = msg.kind === 'user' && msg.sender?.id === meId.value;
   if (!isChatVisible.value && msg.kind === 'user' && !mine) unread.value += 1;
   void nextTick(() => {
     if (atBottom || mine) scrollChatToBottom(true);
   });
+}
+
+/** 发送成功后用真实消息替换乐观气泡（与 SSE 回声去重；保留点击顺序） */
+function reconcileChatMessage(tempId: string, msg: ChatMessage): void {
+  const tempIdx = chat.value.findIndex((m) => m.localId === tempId || m.id === tempId);
+  if (tempIdx < 0) {
+    if (room.value && !chatIdSet.has(msg.id)) appendChatMessage(msg);
+    return;
+  }
+  const existsIdx = chat.value.findIndex((m) => m.id === msg.id && m.localId !== tempId);
+  if (existsIdx >= 0) {
+    chatIdSet.delete(chat.value[tempIdx].id);
+    chat.value.splice(tempIdx, 1);
+    return;
+  }
+  chatIdSet.delete(chat.value[tempIdx].id);
+  chat.value.splice(tempIdx, 1, { ...msg });
+  chatIdSet.add(msg.id);
 }
 
 function scrollChatToBottom(smooth: boolean): void {
@@ -942,29 +976,63 @@ async function voteSkip(): Promise<void> {
 function onChatKey(event: KeyboardEvent): void {
   if (event.key === 'Enter' && !event.isComposing) {
     event.preventDefault();
-    void sendChat();
+    sendChat();
   }
 }
 
-async function sendChat(): Promise<void> {
+function dispatchSongChat(code: string, text: string, tempId: string): void {
+  void api<{ message?: ChatMessage }>(`/api/songs/rooms/${encodeURIComponent(code)}/chat`, {
+    method: 'POST',
+    body: { text },
+  }).then((res) => {
+    if (res?.message) reconcileChatMessage(tempId, res.message);
+  }).catch((error) => {
+    const item = chat.value.find((m) => m.localId === tempId);
+    if (item) {
+      item.pending = false;
+      item.failed = true;
+    }
+    notify(error instanceof Error ? error.message : '发送失败，请稍后再试。');
+  });
+}
+
+/** 乐观发送：消息立刻上屏、输入框立刻清空，不被网络请求阻塞 */
+function sendChat(): void {
   const text = chatInput.value.trim();
   const code = room.value?.code;
-  if (!text || !code || chatSending.value) return;
+  if (!text || !code || !meId.value) return;
   chatInput.value = '';
-  chatSending.value = true;
-  try {
-    const res = await api<{ message: ChatMessage }>(`/api/songs/rooms/${encodeURIComponent(code)}/chat`, {
-      method: 'POST',
-      body: { text },
-    });
-    appendChatMessage(res.message);
-    void nextTick(() => scrollChatToBottom(true));
-  } catch (error) {
-    chatInput.value = text;
-    notify(error instanceof Error ? error.message : '发送失败，请稍后再试。');
-  } finally {
-    chatSending.value = false;
+  chatTempSeq += 1;
+  const tempId = `local-${Date.now()}-${chatTempSeq}`;
+  const member = room.value?.members.find((m) => m.id === meId.value);
+  const temp: ChatMessage = {
+    id: tempId,
+    localId: tempId,
+    kind: 'user',
+    text,
+    ts: Date.now(),
+    sender: { id: meId.value, nickname: member?.nickname || me.value?.nickname || '我', avatar: member?.avatar || '' },
+    pending: true,
+  };
+  chatIdSet.add(tempId);
+  chat.value.push(temp);
+  if (chat.value.length > MAX_CHAT) {
+    const removed = chat.value.splice(0, chat.value.length - MAX_CHAT);
+    for (const old of removed) chatIdSet.delete(old.id);
   }
+  void nextTick(() => scrollChatToBottom(true));
+  dispatchSongChat(code, text, tempId);
+}
+
+function retryChat(msg: ChatMessage): void {
+  const code = room.value?.code;
+  if (!code || !msg.localId || msg.pending) return;
+  const item = chat.value.find((m) => m.localId === msg.localId);
+  if (item) {
+    item.pending = true;
+    item.failed = false;
+  }
+  dispatchSongChat(code, msg.text, msg.localId);
 }
 
 // ---------- 侧栏 / 点歌搜索 ----------
@@ -1563,18 +1631,19 @@ function localStorageFix(): void {
               </div>
               <template v-for="msg in chat" :key="msg.id">
                 <div v-if="msg.kind === 'system'" class="ng-chat-system">{{ msg.text }}</div>
-                <div v-else class="ng-chat-row" :class="{ me: msg.sender?.id === meId }">
+                <div v-else class="ng-chat-row" :class="{ me: msg.sender?.id === meId, pending: msg.pending, failed: msg.failed }">
                   <AppAvatar :name="msg.sender?.nickname || ''" :avatar="msg.sender?.avatar || ''" :seed="msg.sender?.id || ''" :size="28" />
                   <div class="ng-chat-col">
                     <div class="ng-chat-meta"><span>{{ msg.sender?.nickname }}</span><time>{{ formatChatTime(msg.ts) }}</time></div>
-                    <div class="ng-chat-bubble">{{ msg.text }}</div>
+                    <div class="ng-chat-bubble" :class="{ pending: msg.pending, failed: msg.failed }">{{ msg.text }}</div>
+                    <button v-if="msg.failed" type="button" class="ng-chat-retry" @click="retryChat(msg)">发送失败 · 点击重发</button>
                   </div>
                 </div>
               </template>
             </div>
             <div class="ng-chat-composer">
               <input v-model="chatInput" type="text" maxlength="200" placeholder="聊点什么…" autocomplete="off" enterkeyhint="send" @keydown="onChatKey">
-              <button type="button" class="ng-send-btn" :disabled="!chatInput.trim() || chatSending" aria-label="发送消息" @click="sendChat">
+              <button type="button" class="ng-send-btn" :disabled="!chatInput.trim()" aria-label="发送消息" @click="sendChat">
                 <AppIcon name="send" :size="18" />
               </button>
             </div>

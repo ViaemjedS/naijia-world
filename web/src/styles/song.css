@@ -1614,6 +1614,21 @@
   color: #fff;
 }
 
+.ng-chat-row .ng-chat-bubble.pending { opacity: 0.68; }
+.ng-chat-row .ng-chat-bubble.failed { background: #d9534f; color: #fff; }
+.ng-chat-retry {
+  align-self: flex-start;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: #d14343;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.ng-chat-row.me .ng-chat-retry { align-self: flex-end; }
+
 .ng-chat-composer {
   flex: none;
   display: flex;

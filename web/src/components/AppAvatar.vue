@@ -7,12 +7,14 @@ const props = withDefaults(defineProps<{
   seed?: string;
   size?: number;
   group?: boolean;
+  online?: boolean;
 }>(), {
   name: '',
   avatar: '',
   seed: '',
   size: 40,
   group: false,
+  online: false,
 });
 
 const PRESET_ICONS: Record<string, string> = {
@@ -63,30 +65,57 @@ const style = computed(() => ({
       : `hsl(${hue.value} 40% 91%)`,
   color: `hsl(${hue.value} 38% 36%)`,
 }));
+
+const dotStyle = computed(() => {
+  const size = Math.max(9, Math.round(props.size * 0.28));
+  return { width: `${size}px`, height: `${size}px` };
+});
 </script>
 
 <template>
-  <span class="av" :class="{ 'av-group': group }" :style="style" aria-hidden="true">
-    <img v-if="isUrl" :src="avatar" alt="" loading="lazy">
-    <svg v-else-if="presetIcon" class="av-ic" viewBox="0 0 24 24">
-      <use :href="`/assets/icons.svg#i-${presetIcon}`" />
-    </svg>
-    <template v-else>{{ initial }}</template>
+  <span class="av" :class="{ 'av-group': group, 'av-online': online }" :style="style" :aria-label="online ? '在线' : undefined">
+    <span class="av-face" aria-hidden="true">
+      <img v-if="isUrl" :src="avatar" alt="" loading="lazy">
+      <svg v-else-if="presetIcon" class="av-ic" viewBox="0 0 24 24">
+        <use :href="`/assets/icons.svg#i-${presetIcon}`" />
+      </svg>
+      <template v-else>{{ initial }}</template>
+    </span>
+    <i v-if="online" class="av-dot" :style="dotStyle" aria-hidden="true"></i>
   </span>
 </template>
 
 <style>
 .av {
+  position: relative;
   display: inline-grid;
   place-items: center;
   flex: none;
   border-radius: 50%;
-  overflow: hidden;
   font-weight: 600;
   line-height: 1;
   user-select: none;
 }
+.av-face {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  overflow: hidden;
+}
 .av img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .av .av-ic { width: 62%; height: 62%; fill: currentColor; display: block; }
 .av.av-group { border-radius: 34%; }
+/* 在线小绿点：贴在头像右下角，白描边保证浅色背景上清晰可见 */
+.av-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  border-radius: 50%;
+  background: #2fbf5f;
+  box-shadow: 0 0 0 2px #fff;
+  pointer-events: none;
+}
+.av.av-group .av-dot { right: -2px; bottom: -2px; }
 </style>

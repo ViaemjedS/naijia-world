@@ -40,6 +40,7 @@ interface RecentItem {
   preview: string;
   ts: number;
   unread: number;
+  online: boolean;
   to: { path: string; query: Record<string, string> };
 }
 
@@ -59,6 +60,7 @@ const recent = computed<RecentItem[]>(() => {
       preview: `${mine ? '我：' : ''}${friend.lastMessage.text}`,
       ts: friend.lastMessage.ts,
       unread: friend.unread,
+      online: chat.isOnline(friend.id),
       to: { path: '/chat', query: { with: friend.id } },
     });
   }
@@ -73,6 +75,7 @@ const recent = computed<RecentItem[]>(() => {
       preview: `${group.lastMessage.name}：${group.lastMessage.text}`,
       ts: group.lastMessage.ts,
       unread: group.unread,
+      online: false,
       to: { path: '/chat', query: { group: group.id } },
     });
   }
@@ -155,7 +158,7 @@ function shortTime(ts: number): string {
         </div>
         <div v-if="recent.length" class="home-recent">
           <RouterLink v-for="item in recent" :key="item.key" :to="item.to" class="home-recent-item">
-            <AppAvatar :name="item.name" :avatar="item.avatar" :size="42" :group="item.type === 'group'" :seed="item.id" />
+            <AppAvatar :name="item.name" :avatar="item.avatar" :size="42" :group="item.type === 'group'" :seed="item.id" :online="item.online" />
             <div class="home-recent-body">
               <b>{{ item.name }}</b>
               <small>{{ item.preview }}</small>

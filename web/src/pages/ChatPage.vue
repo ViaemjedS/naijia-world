@@ -54,6 +54,17 @@ function readQueryConv(): ActiveConv | null {
 
 const activeKey = computed(() => convKey(active.value));
 
+function directKeyOf(a: string, b: string): string {
+  return 'd:' + (a < b ? `${a}:${b}` : `${b}:${a}`);
+}
+
+/** 服务端会话 key：私聊 d:<小id>:<大id>，群聊 g:<群id>（与 SSE / 已读游标一致） */
+const convServerKey = computed(() => {
+  const conv = active.value;
+  if (!conv || !meId.value) return '';
+  return conv.type === 'direct' ? directKeyOf(meId.value, conv.id) : `g:${conv.id}`;
+});
+
 function setActive(conv: ActiveConv | null): void {
   active.value = conv;
   const query: Record<string, string> = {};
@@ -151,17 +162,36 @@ async function respondGroupInvite(id: string, accept: boolean): Promise<void> {
 }
 
 // ---------- 消息窗口 ----------
-const messages = ref<ChatMessage[]>([]);
+interface UiMessage extends ChatMessage {
+  pending?: boolean;
+  failed?: boolean;
+  localId?: string;
+}
+
+interface CachedThread {
+  messages: UiMessage[];
+  partner: ChatProfile | null;
+  group: { id: string; name: string; avatar: string } | null;
+}
+
+const messages = ref<UiMessage[]>([]);
 const messagesLoading = ref(false);
 const messagesError = ref('');
 const partner = ref<ChatProfile | null>(null);
 const groupMeta = ref<{ id: string; name: string; avatar: string } | null>(null);
 const msgListEl = ref<HTMLElement | null>(null);
 const draft = ref('');
-const sending = ref(false);
 const textareaEl = ref<HTMLTextAreaElement | null>(null);
 let lastTypingKey = '';
 let lastTypingAt = 0;
+// 每个会话最近一次消息缓存：切换会话时先显示缓存再静默刷新，避免空白等待
+const threadCache = new Map<string, CachedThread>();
+let tempSeq = 0;
+
+function makeTempId(): string {
+  tempSeq += 1;
+  return `local-${Date.now()}-${tempSeq}`;
+}
 
 const headerName = computed(() => {
   if (active.value?.type === 'direct') return displayName(activeFriend.value || partner.value, '私聊');
@@ -173,14 +203,24 @@ const headerAvatar = computed(() => {
   return activeGroup.value?.avatar || groupMeta.value?.avatar || '';
 });
 
+const activeFriendId = computed(() => {
+  if (active.value?.type !== 'direct') return '';
+  return activeFriend.value?.id || partner.value?.id || active.value.id;
+});
+
+const isDirectOnline = computed(() => active.value?.type === 'direct' && chatStore.isOnline(activeFriendId.value));
+
 const headerSub = computed(() => {
   if (active.value?.type === 'direct') {
-    return activeFriend.value?.signature || partner.value?.signature || '好友私聊';
+    const sig = activeFriend.value?.signature || partner.value?.signature || '';
+    if (isDirectOnline.value) return sig ? `在线 · ${sig}` : '在线';
+    return sig ? `离线 · ${sig}` : '离线';
   }
   const g = activeGroup.value;
   if (!g) return groupMeta.value ? '群聊' : '';
   const roleText = g.role === 'owner' ? ' · 群主' : g.role === 'admin' ? ' · 管理员' : '';
-  return `${g.members.length} 人${roleText}`;
+  const onlineCount = g.members.filter((m) => chatStore.isOnline(m.id)).length;
+  return `${g.members.length} 人 · ${onlineCount} 人在线${roleText}`;
 });
 
 const muted = computed(() => {
@@ -196,6 +236,25 @@ function scrollToBottom(): void {
   el.scrollTop = el.scrollHeight;
 }
 
+async function scrollBottomSoon(): Promise<void> {
+  await nextTick();
+  scrollToBottom();
+}
+
+function isNearBottom(): boolean {
+  const el = msgListEl.value;
+  if (!el) return true;
+  return el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+}
+
+function normalizeReal(real: ChatMessage): UiMessage {
+  const mine = real.from === meId.value;
+  return {
+    ...real,
+    read: active.value?.type === 'group' ? false : (mine ? Boolean(real.read) : true),
+  };
+}
+
 let loadSeq = 0;
 
 async function loadMessages(options: { silent?: boolean; forceScroll?: boolean } = {}): Promise<void> {
@@ -205,6 +264,7 @@ async function loadMessages(options: { silent?: boolean; forceScroll?: boolean }
     messagesLoading.value = false;
     return;
   }
+  const convId = convKey(conv);
   const seq = ++loadSeq;
   if (!options.silent) {
     messagesLoading.value = true;
@@ -223,10 +283,22 @@ async function loadMessages(options: { silent?: boolean; forceScroll?: boolean }
     const nearBottom = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 140;
     const prevLastId = messages.value.length ? messages.value[messages.value.length - 1].id : '';
     const nextLastId = data.messages.length ? data.messages[data.messages.length - 1].id : '';
-    messages.value = data.messages;
+    let next: UiMessage[] = data.messages.map((m) => normalizeReal(m));
+    if (options.silent) {
+      // 保留尚未被服务端确认的本地乐观消息（发送中 / 失败待重发）
+      const pendingLocal = messages.value.filter((m) => (m.pending || m.failed) && m.localId);
+      if (pendingLocal.length) {
+        const known = new Set(next.map((m) => m.id));
+        next = [...next, ...pendingLocal.filter((m) => !known.has(m.localId!))];
+      }
+    }
+    messages.value = next;
     partner.value = data.partner;
     groupMeta.value = data.group;
     messagesError.value = '';
+    threadCache.set(convId, { messages: next.map((m) => ({ ...m })), partner: data.partner, group: data.group });
+    // 拉取消息时服务端已推进已读游标，这里只需同步清掉本地未读角标
+    if (data.messages.length || convServerKey.value) chatStore.clearUnreadByKey(convServerKey.value);
     if (options.forceScroll || nearBottom || prevLastId !== nextLastId) {
       await nextTick();
       scrollToBottom();
@@ -251,17 +323,26 @@ async function redirectToLogin(): Promise<void> {
 }
 
 function resetForConversation(key: string): void {
-  messages.value = [];
-  partner.value = null;
-  groupMeta.value = null;
+  // 切换到别的会话 / 返回列表前，把刚读过的会话已读游标立刻补发
+  chatStore.flushReads();
+  const cached = key ? threadCache.get(key) : null;
+  messages.value = cached ? cached.messages.map((m) => ({ ...m })) : [];
+  partner.value = cached?.partner ?? null;
+  groupMeta.value = cached?.group ?? null;
   messagesError.value = '';
   messagesLoading.value = false;
   draft.value = '';
   lastTypingKey = '';
   lastTypingAt = 0;
+  chatStore.setViewing(key ? convServerKey.value : '');
   if (key && meId.value) {
-    messagesLoading.value = true;
-    void loadMessages({ forceScroll: true });
+    if (cached) {
+      // 先展示缓存，后台静默刷新并校正滚动位置
+      void loadMessages({ silent: true, forceScroll: true });
+    } else {
+      messagesLoading.value = true;
+      void loadMessages({ forceScroll: true });
+    }
   }
 }
 
@@ -272,32 +353,69 @@ watch(activeKey, (key, prev) => {
 
 watch(meId, (id, prev) => {
   if (id && !prev && active.value) {
-    messagesLoading.value = true;
-    void loadMessages({ forceScroll: true });
+    chatStore.setViewing(convServerKey.value);
+    if (!messages.value.length) messagesLoading.value = true;
+    void loadMessages({ forceScroll: true, silent: messages.value.length > 0 });
   }
 });
 
-let silentTimer: number | null = null;
-watch(() => chatStore.version, () => {
-  if (!active.value) return;
-  if (silentTimer !== null) window.clearTimeout(silentTimer);
-  silentTimer = window.setTimeout(() => {
-    silentTimer = null;
-    void loadMessages({ silent: true });
-  }, 100);
+// ---------- 实时事件：新消息 / 已读 / 重连 ----------
+function markOwnRead(lastRead: number): void {
+  if (!(lastRead > 0)) return;
+  let changed = false;
+  const next = messages.value.map((m) => {
+    if (m.from === meId.value && !m.pending && !m.failed && !m.read && m.ts <= lastRead) {
+      changed = true;
+      return { ...m, read: true };
+    }
+    return m;
+  });
+  if (changed) messages.value = next;
+}
+
+function mergeIncoming(msg: ChatMessage): void {
+  const list = messages.value;
+  if (list.some((m) => m.id === msg.id)) return;
+  const nearBottom = isNearBottom();
+  if (msg.from === meId.value) {
+    // 自己的消息经 SSE 回声：优先替换同文本的待确认乐观消息，避免重复气泡
+    const idx = list.findIndex((m) => m.pending && m.localId && m.text === msg.text);
+    if (idx >= 0) {
+      const next = [...list];
+      next[idx] = normalizeReal(msg);
+      messages.value = next;
+      if (nearBottom) void scrollBottomSoon();
+      return;
+    }
+  }
+  const next = [...list, normalizeReal(msg)];
+  messages.value = next;
+  if (nearBottom) void scrollBottomSoon();
+  if (msg.from !== meId.value && active.value) {
+    chatStore.markRead({ type: active.value.type, id: active.value.id }, msg.ts);
+  }
+}
+
+const offMessage = chatStore.onMessage((key, msg) => {
+  if (!active.value || key !== convServerKey.value) return;
+  mergeIncoming(msg);
+});
+
+const offRead = chatStore.onRead((payload) => {
+  if (!active.value || payload.key !== convServerKey.value) return;
+  if (payload.readerId === meId.value) return;
+  markOwnRead(payload.lastRead);
+});
+
+let seenReconnect = chatStore.reconnectSeq;
+watch(() => chatStore.reconnectSeq, (seq) => {
+  if (seq === seenReconnect) return;
+  seenReconnect = seq;
+  // 断线重连后静默补齐消息（首次连接已有 loadMessages 负责）
+  if (seq > 1 && active.value) void loadMessages({ silent: true });
 });
 
 // ---------- 正在输入 ----------
-function directKeyOf(a: string, b: string): string {
-  return 'd:' + (a < b ? `${a}:${b}` : `${b}:${a}`);
-}
-
-const convServerKey = computed(() => {
-  const conv = active.value;
-  if (!conv || !meId.value) return '';
-  return conv.type === 'direct' ? directKeyOf(meId.value, conv.id) : `g:${conv.id}`;
-});
-
 const viewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 1024);
 const typingUsers = computed<TypingUser[]>(() => {
   const key = convServerKey.value;
@@ -361,46 +479,111 @@ function onInput(): void {
   notifyTyping();
 }
 
-async function sendMessage(): Promise<void> {
+function serverKeyOf(conv: ActiveConv): string {
+  if (conv.type === 'direct') return meId.value ? directKeyOf(meId.value, conv.id) : '';
+  return `g:${conv.id}`;
+}
+
+function patchTemp(tempId: string, patch: Partial<UiMessage>, convId?: string): void {
+  const next = messages.value.map((m) => (m.localId === tempId ? { ...m, ...patch } : m));
+  messages.value = next;
+  const targetId = convId || (active.value ? convKey(active.value) : '');
+  const cached = targetId ? threadCache.get(targetId) : null;
+  if (cached) cached.messages = next.map((m) => ({ ...m }));
+}
+
+/** 服务端确认消息到达：用真实消息就地替换乐观气泡（保留点击顺序），并去重 */
+function reconcileMessage(tempId: string, real: ChatMessage, convId: string, conv?: ActiveConv): void {
+  const sameConv = active.value ? convKey(active.value) === convId : false;
+  const normalized: UiMessage = sameConv && conv
+    ? { ...real, read: conv.type === 'group' ? false : (real.from === meId.value ? Boolean(real.read) : true) }
+    : { ...real, read: false };
+  const list = messages.value;
+  const tempIndex = list.findIndex((m) => m.localId === tempId || m.id === tempId);
+  const realIndex = list.findIndex((m) => m.id === real.id);
+  let next: UiMessage[];
+  if (tempIndex >= 0) {
+    next = [...list];
+    next[tempIndex] = normalized;
+    if (realIndex >= 0 && realIndex !== tempIndex) next.splice(realIndex, 1);
+  } else if (realIndex < 0 && sameConv) {
+    next = [...list, normalized];
+  } else {
+    if (sameConv) messages.value = list.filter((m) => m.localId !== tempId);
+    return;
+  }
+  messages.value = next;
+  const cached = threadCache.get(convId);
+  if (cached) cached.messages = next.map((m) => ({ ...m }));
+}
+
+function dispatchSend(conv: ActiveConv, text: string, tempId: string): void {
+  const convId = convKey(conv);
+  void api<{ message?: ChatMessage }>('/api/social/message', {
+    method: 'POST',
+    body: conv.type === 'direct' ? { to: conv.id, text } : { groupId: conv.id, text },
+  }).then((res) => {
+    if (!res?.message) return;
+    reconcileMessage(tempId, res.message, convId, conv);
+    chatStore.noteMessage(serverKeyOf(conv), res.message);
+    if (!chatStore.connected) void chatStore.refresh();
+  }).catch((error: unknown) => {
+    patchTemp(tempId, { pending: false, failed: true }, convId);
+    if (error instanceof ApiError && error.status === 401) {
+      void redirectToLogin();
+      return;
+    }
+    notify(error instanceof Error ? error.message : '发送失败，点击消息可重发');
+  });
+}
+
+/** 乐观发送：消息立刻上屏、输入框立刻清空，不被网络请求阻塞，可连续发送多条 */
+function sendMessage(): void {
   const conv = active.value;
-  if (!conv || sending.value) return;
-  const text = draft.value.trim();
-  if (!text) return;
+  if (!conv) return;
   if (conv.type === 'group' && muted.value) {
     notify('你已被禁言，暂时无法在群里发言');
     return;
   }
-  sending.value = true;
-  const backup = draft.value;
+  const text = draft.value.trim();
+  if (!text) return;
+  const me = chatStore.me;
+  const tempId = makeTempId();
   draft.value = '';
   lastTypingKey = '';
   lastTypingAt = 0;
-  await nextTick();
-  autoGrow();
-  try {
-    await api('/api/social/message', {
-      method: 'POST',
-      body: conv.type === 'direct' ? { to: conv.id, text } : { groupId: conv.id, text },
-    });
-    await loadMessages({ silent: true, forceScroll: true });
-    void chatStore.refresh();
-    await nextTick();
-    scrollToBottom();
-    textareaEl.value?.focus();
-  } catch (error) {
-    draft.value = backup;
-    await nextTick();
-    autoGrow();
-    notify(error instanceof Error ? error.message : '发送失败');
-  } finally {
-    sending.value = false;
-  }
+  const convId = convKey(conv);
+  const temp: UiMessage = {
+    id: tempId,
+    localId: tempId,
+    from: me?.id || meId.value,
+    text,
+    ts: Date.now(),
+    name: me ? displayName(me) : '',
+    avatar: me?.avatar || '',
+    read: false,
+    pending: true,
+  };
+  messages.value = [...messages.value, temp];
+  const cached = threadCache.get(convId);
+  if (cached) cached.messages = messages.value.map((m) => ({ ...m }));
+  void scrollBottomSoon();
+  textareaEl.value?.focus();
+  void nextTick(() => autoGrow());
+  dispatchSend(conv, text, tempId);
+}
+
+function retrySend(msg: UiMessage): void {
+  const conv = active.value;
+  if (!conv || !msg.localId || msg.pending) return;
+  patchTemp(msg.localId, { pending: true, failed: false });
+  dispatchSend(conv, msg.text, msg.localId);
 }
 
 function onComposerKeydown(event: KeyboardEvent): void {
   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
-    void sendMessage();
+    sendMessage();
   }
 }
 
@@ -735,15 +918,31 @@ function onWindowKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape' && modal.value) modal.value = '';
 }
 
+let lastResumeSync = 0;
+function onVisibilityChange(): void {
+  if (document.visibilityState !== 'visible') return;
+  const now = Date.now();
+  if (now - lastResumeSync < 4000) return;
+  lastResumeSync = now;
+  // 手机端切回前台时 SSE 可能被系统挂起：静默补齐消息与状态
+  if (active.value) void loadMessages({ silent: true });
+  if (!chatStore.connected) void chatStore.refresh();
+}
+
 onMounted(() => {
   window.addEventListener('resize', onResize);
   window.addEventListener('keydown', onWindowKeydown);
+  document.addEventListener('visibilitychange', onVisibilityChange);
 });
 
 onUnmounted(() => {
   window.removeEventListener('resize', onResize);
   window.removeEventListener('keydown', onWindowKeydown);
-  if (silentTimer !== null) window.clearTimeout(silentTimer);
+  document.removeEventListener('visibilitychange', onVisibilityChange);
+  offMessage();
+  offRead();
+  chatStore.flushReads();
+  chatStore.setViewing('');
 });
 </script>
 
@@ -799,7 +998,7 @@ onUnmounted(() => {
               :data-conv="`${conv.type}:${conv.id}`"
               @click="openConversation(conv)"
             >
-              <AppAvatar :name="conv.name" :avatar="conv.avatar" :size="46" :group="conv.type === 'group'" :seed="conv.id" />
+              <AppAvatar :name="conv.name" :avatar="conv.avatar" :size="46" :group="conv.type === 'group'" :seed="conv.id" :online="conv.type === 'direct' && chatStore.isOnline(conv.id)" />
               <span class="chat-conv-body">
                 <b class="chat-conv-name">{{ conv.name }}</b>
                 <small class="chat-conv-preview">{{ conv.preview }}</small>
@@ -831,10 +1030,10 @@ onUnmounted(() => {
                 <AppIcon name="back" :size="22" />
               </button>
               <button type="button" class="chat-head-main" @click="openHeadInfo">
-                <AppAvatar :name="headerName" :avatar="headerAvatar" :size="38" :group="active.type === 'group'" :seed="active.id" />
+                <AppAvatar :name="headerName" :avatar="headerAvatar" :size="38" :group="active.type === 'group'" :seed="active.id" :online="active.type === 'direct' && isDirectOnline" />
                 <span class="chat-head-text">
                   <b>{{ headerName }}</b>
-                  <small>{{ headerSub }}</small>
+                  <small :class="{ 'is-online': active.type === 'direct' && isDirectOnline }">{{ headerSub }}</small>
                 </span>
               </button>
               <button
@@ -859,13 +1058,17 @@ onUnmounted(() => {
               </div>
               <template v-for="(msg, index) in messages" :key="msg.id">
                 <div v-if="showTime(index)" class="chat-time">{{ formatFullTime(msg.ts) }}</div>
-                <div class="chat-row" :class="msg.from === meId ? 'mine' : 'theirs'" :data-msg-id="msg.id">
+                <div class="chat-row" :class="[msg.from === meId ? 'mine' : 'theirs', { 'is-pending': msg.pending, 'is-failed': msg.failed }]" :data-msg-id="msg.id">
                   <AppAvatar v-if="msg.from !== meId" :name="msg.name" :avatar="msg.avatar" :size="34" :seed="msg.from" />
                   <div class="chat-bubble-col">
                     <span v-if="active.type === 'group' && msg.from !== meId" class="chat-sender">{{ msg.name }}</span>
-                    <div class="chat-bubble">{{ msg.text }}</div>
-                    <div v-if="active.type === 'direct' && msg.from === meId" class="chat-meta">
-                      <span class="chat-read" :class="{ read: msg.read }">{{ msg.read ? '已读' : '未读' }}</span>
+                    <div class="chat-bubble" :class="{ pending: msg.pending, failed: msg.failed }">{{ msg.text }}</div>
+                    <div v-if="msg.from === meId && (active.type === 'direct' || msg.failed)" class="chat-meta">
+                      <template v-if="active.type === 'direct'">
+                        <button v-if="msg.failed" type="button" class="chat-retry" @click="retrySend(msg)">发送失败 · 点击重发</button>
+                        <span v-else class="chat-read" :class="{ read: msg.read, pending: msg.pending }">{{ msg.read ? '已读' : '未读' }}</span>
+                      </template>
+                      <button v-else type="button" class="chat-retry" @click="retrySend(msg)">发送失败 · 点击重发</button>
                     </div>
                   </div>
                 </div>
@@ -888,7 +1091,7 @@ onUnmounted(() => {
                 @input="onInput"
                 @keydown="onComposerKeydown"
               ></textarea>
-              <button type="button" class="chat-send" :disabled="!draft.trim() || sending || muted" aria-label="发送" @click="sendMessage">
+              <button type="button" class="chat-send" :disabled="!draft.trim() || muted" aria-label="发送" @click="sendMessage">
                 <AppIcon name="send" :size="19" />
               </button>
             </footer>
@@ -1059,7 +1262,7 @@ onUnmounted(() => {
             <h4>成员（{{ infoGroup.members.length }}）</h4>
             <div class="member-list">
               <div v-for="member in sortedMembers" :key="member.id" class="member-row">
-                <AppAvatar :name="displayName(member)" :avatar="member.avatar" :size="36" :seed="member.id" />
+                <AppAvatar :name="displayName(member)" :avatar="member.avatar" :size="36" :seed="member.id" :online="chatStore.isOnline(member.id)" />
                 <div class="member-main">
                   <b>{{ displayName(member) }}<em v-if="member.id === meId" class="member-me">我</em></b>
                   <small>
@@ -1081,7 +1284,7 @@ onUnmounted(() => {
             <h4>邀请好友</h4>
             <div v-if="invitableFriends.length" class="invite-list">
               <div v-for="friend in invitableFriends" :key="friend.id" class="member-row">
-                <AppAvatar :name="displayName(friend)" :avatar="friend.avatar" :size="36" :seed="friend.id" />
+                <AppAvatar :name="displayName(friend)" :avatar="friend.avatar" :size="36" :seed="friend.id" :online="chatStore.isOnline(friend.id)" />
                 <div class="member-main"><b>{{ displayName(friend) }}</b></div>
                 <button
                   type="button"
@@ -1114,8 +1317,9 @@ onUnmounted(() => {
         </header>
         <div class="nj-sheet-body">
           <div v-if="contactFriend" class="contact-card">
-            <AppAvatar :name="displayName(contactFriend)" :avatar="contactFriend.avatar" :size="64" :seed="contactFriend.id" />
+            <AppAvatar :name="displayName(contactFriend)" :avatar="contactFriend.avatar" :size="64" :seed="contactFriend.id" :online="chatStore.isOnline(contactFriend.id)" />
             <b>{{ displayName(contactFriend) }}</b>
+            <span class="contact-status" :class="{ online: chatStore.isOnline(contactFriend.id) }">{{ chatStore.isOnline(contactFriend.id) ? '在线' : '离线' }}</span>
             <p>{{ contactFriend.signature || '这位领主还没有留下签名。' }}</p>
           </div>
           <p v-else class="group-hint">该好友已不在你的好友列表中。</p>

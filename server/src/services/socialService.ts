@@ -98,20 +98,58 @@ function toProfile(user: { id: string; username: string; nickname?: string | nul
 // ---------- SSE：会客厅变更广播 ----------
 const socialClients = new Map<string, Set<Response>>();
 
+/** 用户是否在线：当前至少有一条会客厅 SSE 连接即视为在线。 */
+export function isUserOnline(userId: string): boolean {
+  const set = socialClients.get(userId);
+  return Boolean(set && set.size > 0);
+}
+
+/** 在线状态需要通知谁：好友 + 同群成员（不含自己）。 */
+async function presenceAudience(userId: string): Promise<string[]> {
+  const [pairs, memberships] = await Promise.all([
+    prisma.friendPair.findMany({
+      where: { OR: [{ lowId: userId }, { highId: userId }] },
+      select: { lowId: true, highId: true },
+    }),
+    prisma.groupMember.findMany({ where: { userId }, select: { groupId: true } }),
+  ]);
+  const ids = new Set<string>();
+  for (const pair of pairs) ids.add(pair.lowId === userId ? pair.highId : pair.lowId);
+  if (memberships.length) {
+    const peers = await prisma.groupMember.findMany({
+      where: { groupId: { in: memberships.map((m) => m.groupId) } },
+      select: { userId: true },
+    });
+    for (const peer of peers) if (peer.userId !== userId) ids.add(peer.userId);
+  }
+  return [...ids];
+}
+
+function broadcastPresence(userId: string, online: boolean): void {
+  void presenceAudience(userId)
+    .then((audience) => emitToUsers(audience, 'presence', { userId, online, at: Date.now() }))
+    .catch(() => undefined);
+}
+
 export function subscribeSocial(userId: string, res: Response): void {
   let set = socialClients.get(userId);
+  const wasOffline = !set || set.size === 0;
   if (!set) {
     set = new Set();
     socialClients.set(userId, set);
   }
   set.add(res);
+  if (wasOffline) broadcastPresence(userId, true);
 }
 
 export function unsubscribeSocial(userId: string, res: Response): void {
   const set = socialClients.get(userId);
   if (!set) return;
   set.delete(res);
-  if (set.size === 0) socialClients.delete(userId);
+  if (set.size === 0) {
+    socialClients.delete(userId);
+    broadcastPresence(userId, false);
+  }
 }
 
 /** 强制断开某用户的全部会客厅 SSE 连接（停用 / 删除账号时立即生效）。 */
@@ -126,6 +164,7 @@ export function disconnectSocialUser(userId: string): void {
       /* 连接已断开 */
     }
   }
+  broadcastPresence(userId, false);
 }
 
 /** 向指定用户集合推送 SSE 事件（每个用户可能同时有多个页面连接）。 */
@@ -160,10 +199,19 @@ export function pingSocialStreams(): void {
   }
 }
 
-/** 通知所有在线客户端刷新快照（前端收到 update 后自行拉取 /snapshot）。 */
+/** 只通知受影响的用户刷新快照（比全局广播省流量、省渲染）。 */
+export function notifyUsers(userIds: Iterable<string>): void {
+  emitToUsers(userIds, 'update', { at: Date.now() });
+}
+
+/** 通知所有在线客户端刷新快照（结构性变更兜底）。 */
 export function notifySocial(): void {
-  const now = Date.now();
-  emitToUsers(socialClients.keys(), 'update', { at: now });
+  emitToUsers(socialClients.keys(), 'update', { at: Date.now() });
+}
+
+/** 新消息定向推送：会话参与者直接拿到消息体，无需再轮询整份列表。 */
+function emitMessage(key: string, message: unknown, recipients: string[]): void {
+  emitToUsers(recipients, 'message', { key, message, at: Date.now() });
 }
 
 // ---------- 正在输入（进程内临时状态，4.5 秒无心跳自动过期） ----------
@@ -393,7 +441,7 @@ export async function getSnapshot(userId: string) {
   const friends = await Promise.all(friendUsers.map(async (u) => {
     const key = directKey(userId, u.id);
     const [lastMessage, unread] = await Promise.all([lastMessageOf(key), unreadFor(userId, key)]);
-    return { ...toProfile(u), lastMessage, unread };
+    return { ...toProfile(u), lastMessage, unread, online: isUserOnline(u.id) };
   }));
   friends.sort((a, b) => {
     const delta = (b.lastMessage?.ts || 0) - (a.lastMessage?.ts || 0);
@@ -447,6 +495,7 @@ export async function getSnapshot(userId: string) {
           role: roleOf(g, m.userId),
           muted: Boolean(m.muted),
           joinedAt: m.joinedAt.getTime(),
+          online: isUserOnline(m.userId),
         })),
       lastMessage: last ? { ...last, name: (userMap.get(last.from) && displayNameOf(userMap.get(last.from)!)) || '已离开的领主' } : null,
       unread,
@@ -513,7 +562,8 @@ export async function setProfile(userId: string, patch: { signature?: unknown; a
   const user = Object.keys(data).length
     ? await prisma.user.update({ where: { id: userId }, data, select: { id: true, username: true, nickname: true, avatar: true, signature: true } })
     : await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { id: true, username: true, nickname: true, avatar: true, signature: true } });
-  notifySocial();
+  const audience = await presenceAudience(userId);
+  notifyUsers([userId, ...audience]);
   return toProfile(user);
 }
 
@@ -536,7 +586,7 @@ export async function requestFriend(fromId: string, rawCode: unknown, rawNote: u
         update: {},
       }),
     ]);
-    notifySocial();
+    notifyUsers([fromId, target.id]);
     return { ok: true, autoAccepted: true, user: toProfile(target) };
   }
 
@@ -549,7 +599,7 @@ export async function requestFriend(fromId: string, rawCode: unknown, rawNote: u
   await prisma.friendRequest.create({
     data: { id: randomId(), fromId, toId: target.id, note: cleanText(rawNote, 40) },
   });
-  notifySocial();
+  notifyUsers([fromId, target.id]);
   return { ok: true, autoAccepted: false, user: toProfile(target) };
 }
 
@@ -564,7 +614,7 @@ export async function respondFriendRequest(userId: string, requestId: string, ac
       await tx.friendPair.upsert({ where: { lowId_highId: { lowId, highId } }, create: { lowId, highId }, update: {} });
     }
   });
-  notifySocial();
+  notifyUsers([userId, request.fromId]);
   return { ok: true, accepted: Boolean(accept), user: await getProfile(request.fromId) };
 }
 
@@ -572,7 +622,7 @@ export async function removeFriend(userId: string, otherId: string) {
   if (!(await areFriends(userId, otherId))) throw notFound('你们还不是好友。');
   const [lowId, highId] = pairOf(userId, otherId);
   await prisma.friendPair.delete({ where: { lowId_highId: { lowId, highId } } });
-  notifySocial();
+  notifyUsers([userId, otherId]);
   return { ok: true };
 }
 
@@ -595,7 +645,7 @@ export async function createGroup(userId: string, input: { name?: unknown; intro
       members: { create: { userId, isAdmin: false, muted: false } },
     },
   });
-  notifySocial();
+  notifyUsers([userId]);
   return { ok: true, id, code };
 }
 
@@ -615,7 +665,7 @@ export async function updateGroup(userId: string, groupId: string, patch: { name
     data.joinOpen = Boolean(patch.joinOpen);
   }
   if (Object.keys(data).length) await prisma.group.update({ where: { id: groupId }, data });
-  notifySocial();
+  notifyUsers(group.members.map((m) => m.userId));
   return { ok: true };
 }
 
@@ -630,7 +680,7 @@ export async function inviteToGroup(actorId: string, groupId: string, targetId: 
   const existing = await prisma.groupInvite.findUnique({ where: { groupId_toId: { groupId, toId: targetId } }, select: { id: true } });
   if (existing) throw conflict('已经邀请过对方了，等对方回应吧。');
   await prisma.groupInvite.create({ data: { id: randomId(), groupId, fromId: actorId, toId: targetId } });
-  notifySocial();
+  notifyUsers([actorId, targetId]);
   return { ok: true };
 }
 
@@ -649,11 +699,11 @@ export async function respondGroupInvite(userId: string, inviteId: string, accep
       prisma.groupInvite.deleteMany({ where: { id: inviteId } }),
       ...(already ? [] : [prisma.groupMember.create({ data: { groupId: group.id, userId, isAdmin: false, muted: false } })]),
     ]);
-    notifySocial();
+    notifyUsers([...group.members.map((m) => m.userId), userId]);
     return { ok: true, accepted: true, ...(already ? { already: true } : {}), id: group.id };
   }
   await prisma.groupInvite.deleteMany({ where: { id: inviteId } });
-  notifySocial();
+  notifyUsers([userId]);
   return { ok: true, accepted: false, id: group.id };
 }
 
@@ -669,7 +719,7 @@ export async function joinGroupByCode(userId: string, rawCode: unknown) {
     prisma.groupMember.create({ data: { groupId: group.id, userId, isAdmin: false, muted: false } }),
     prisma.groupInvite.deleteMany({ where: { groupId: group.id, toId: userId } }),
   ]);
-  notifySocial();
+  notifyUsers([...group.members.map((m) => m.userId), userId]);
   return { ok: true, id: group.id };
 }
 
@@ -678,7 +728,7 @@ export async function leaveGroup(userId: string, groupId: string) {
   requireMember(group, userId);
   if (group.ownerId === userId) throw badRequest('群主不能退出群聊，可以选择解散群聊。');
   await prisma.groupMember.delete({ where: { groupId_userId: { groupId, userId } } });
-  notifySocial();
+  notifyUsers(group.members.map((m) => m.userId));
   return { ok: true };
 }
 
@@ -692,7 +742,7 @@ export async function kickMember(actorId: string, groupId: string, targetId: str
   if (targetRole === 'owner') throw forbidden('群主不能被移出群聊。');
   if (actorRole === 'admin' && targetRole === 'admin') throw forbidden('管理员不能移出其他管理员。');
   await prisma.groupMember.delete({ where: { groupId_userId: { groupId, userId: targetId } } });
-  notifySocial();
+  notifyUsers(group.members.map((m) => m.userId));
   return { ok: true };
 }
 
@@ -709,7 +759,7 @@ export async function muteMember(actorId: string, groupId: string, targetId: str
     where: { groupId_userId: { groupId, userId: targetId } },
     data: { muted: Boolean(muted) },
   });
-  notifySocial();
+  notifyUsers(group.members.map((m) => m.userId));
   return { ok: true, muted: Boolean(muted) };
 }
 
@@ -723,7 +773,7 @@ export async function setAdmin(actorId: string, groupId: string, targetId: strin
     where: { groupId_userId: { groupId, userId: targetId } },
     data: { isAdmin: Boolean(makeAdmin) },
   });
-  notifySocial();
+  notifyUsers(group.members.map((m) => m.userId));
   return { ok: true, admin: Boolean(makeAdmin) };
 }
 
@@ -735,7 +785,7 @@ export async function dissolveGroup(actorId: string, groupId: string) {
     prisma.group.delete({ where: { id: groupId } }),
     prisma.chatRead.deleteMany({ where: { convKey: groupKey(groupId) } }),
   ]);
-  notifySocial();
+  notifyUsers(group.members.map((m) => m.userId));
   return { ok: true };
 }
 
@@ -766,10 +816,11 @@ export async function sendDirect(userId: string, toId: string, rawText: unknown)
   const created = await prisma.directMessage.create({
     data: { id: randomId(8), pairKey: key, senderId: userId, recipientId: toId, text },
   });
-  await pruneMessages(key);
+  const message = await enrichedMessage(created);
   clearTypingFor(key, userId, [toId]);
-  notifySocial();
-  return { ok: true, message: await enrichedMessage(created) };
+  emitMessage(key, message, [userId, toId]);
+  void pruneMessages(key).catch(() => undefined);
+  return { ok: true, message };
 }
 
 export async function sendGroup(userId: string, groupId: string, rawText: unknown) {
@@ -783,10 +834,49 @@ export async function sendGroup(userId: string, groupId: string, rawText: unknow
   const created = await prisma.groupMessage.create({
     data: { id: randomId(8), groupId, senderId: userId, text },
   });
-  await pruneMessages(key);
-  clearTypingFor(key, userId, group.members.map((m) => m.userId).filter((id) => id !== userId));
-  notifySocial();
-  return { ok: true, message: await enrichedMessage(created) };
+  const message = await enrichedMessage(created);
+  const recipients = group.members.map((m) => m.userId);
+  clearTypingFor(key, userId, recipients.filter((id) => id !== userId));
+  emitMessage(key, message, recipients);
+  void pruneMessages(key).catch(() => undefined);
+  return { ok: true, message };
+}
+
+/** 轻量已读回执：不拉整份消息列表，只推进已读游标并通知相关方。 */
+export async function markRead(userId: string, input: { withId?: unknown; groupId?: unknown; ts?: unknown } = {}) {
+  const withId = String(input.withId || '');
+  const groupId = String(input.groupId || '');
+  let key = '';
+  let recipients: string[] = [];
+  if (groupId) {
+    const group = await requireGroup(groupId);
+    requireMember(group, userId);
+    key = groupKey(group.id);
+    recipients = [userId];
+  } else if (withId) {
+    if (withId === userId) throw badRequest('无效的会话。');
+    if (!(await areFriends(userId, withId))) throw forbidden('只能给好友发送私聊。');
+    key = directKey(userId, withId);
+    recipients = [userId, withId];
+  } else {
+    throw badRequest('缺少会话对象。');
+  }
+  const rawTs = Number(input.ts);
+  const target = Number.isFinite(rawTs) && rawTs > 0 ? new Date(rawTs) : new Date();
+  const existing = await prisma.chatRead.findUnique({
+    where: { userId_convKey: { userId, convKey: key } },
+    select: { lastRead: true },
+  });
+  if (existing && existing.lastRead.getTime() >= target.getTime()) {
+    return { ok: true, lastRead: existing.lastRead.getTime() };
+  }
+  await prisma.chatRead.upsert({
+    where: { userId_convKey: { userId, convKey: key } },
+    create: { userId, convKey: key, lastRead: target },
+    update: { lastRead: target },
+  });
+  emitToUsers(recipients, 'read', { key, readerId: userId, lastRead: target.getTime(), at: Date.now() });
+  return { ok: true, lastRead: target.getTime() };
 }
 
 export async function listMessages(userId: string, options: { withId?: string; groupId?: string } = {}) {
@@ -811,9 +901,11 @@ export async function listMessages(userId: string, options: { withId?: string; g
     throw badRequest('缺少会话对象。');
   }
 
-  const rawMessages = key.startsWith('g:')
-    ? await prisma.groupMessage.findMany({ where: { groupId: key.slice(2) }, orderBy: { createdAt: 'asc' }, take: MAX_MESSAGES_TO_KEEP })
-    : await prisma.directMessage.findMany({ where: { pairKey: key }, orderBy: { createdAt: 'asc' }, take: MAX_MESSAGES_TO_KEEP });
+  const rawMessages = (
+    key.startsWith('g:')
+      ? await prisma.groupMessage.findMany({ where: { groupId: key.slice(2) }, orderBy: { createdAt: 'desc' }, take: MAX_MESSAGES_TO_KEEP })
+      : await prisma.directMessage.findMany({ where: { pairKey: key }, orderBy: { createdAt: 'desc' }, take: MAX_MESSAGES_TO_KEEP })
+  ).reverse();
 
   const senderIds = [...new Set(rawMessages.map((m) => m.senderId))];
   const senders = senderIds.length
@@ -860,7 +952,8 @@ export async function listMessages(userId: string, options: { withId?: string; g
         create: { userId, convKey: key, lastRead: readAt },
         update: { lastRead: readAt },
       });
-      notifySocial();
+      const readers = isGroupKey ? [userId] : [userId, partner!.id];
+      emitToUsers(readers, 'read', { key, readerId: userId, lastRead: lastTs, at: Date.now() });
     }
   }
 

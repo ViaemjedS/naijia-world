@@ -1362,6 +1362,22 @@ body.app-body button {
 .chat-meta { display: flex; padding: 0 2px; }
 .chat-read { font-size: 11px; color: #adada8; }
 .chat-read.read { color: var(--app-accent); font-weight: 600; }
+.chat-read.pending { color: #bdbdb8; }
+.chat-head-text small.is-online { color: #1a9c56; font-weight: 600; }
+/* 乐观发送中的气泡略微变淡，失败后提示点击重发 */
+.chat-row.mine .chat-bubble.pending { opacity: 0.68; }
+.chat-row.mine .chat-bubble.failed { background: #d9534f; border-color: #d9534f; }
+.chat-retry {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: #d14343;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.chat-retry:active { opacity: 0.7; }
 
 .chat-typing {
   flex: none;
@@ -1404,7 +1420,7 @@ body.app-body button {
   border: 1px solid #e8e6e2;
   background: #f7f6f4;
   color: var(--app-text);
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1.4;
   resize: none;
   outline: none;
@@ -1580,6 +1596,23 @@ body.app-body button {
   gap: 8px;
   padding: 8px 0 4px;
 }
+.contact-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: #93938e;
+}
+.contact-status::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #c9c9c4;
+}
+.contact-status.online { color: #1a9c56; font-weight: 600; }
+.contact-status.online::before { background: #2fbf5f; }
+
 .contact-card b { font-size: 17px; font-weight: 650; }
 .contact-card p {
   margin: 0;

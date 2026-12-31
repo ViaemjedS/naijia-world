@@ -5,7 +5,7 @@
 ## 当前状态（截至 2026-12-30）
 - 已从零依赖版本重构为 **Express 5 + TS 后端 / Vue 3 + Vite + TS 前端 / MySQL 8 + Prisma**（`server/`、`web/` workspaces）；根目录旧实现保留不再维护。
 - 界面：首页 `/`、趣物 `/fun`、聊天 `/chat`、我的 `/me` 四个 Tab 页 + 登录 `/login`、注册 `/register` + 管理后台 `/admin` 统一**简洁白色主题**；手机底部四栏导航，≥900px 变左侧 218px 侧栏；奶家争霸入口在「趣物」，游戏页 `/game` 保留中世纪风格与 `<KeepAlive>`，序章 CG 点击「观看序章」后才加载。
-- 聊天：私聊「对方正在输入...」、群聊「名称正在输入...」（多人超宽压缩为「名称，名称等正在输入...」），私聊已读/未读回执，群聊不显示已读；SSE `/api/social/events` 驱动未读与会话更新。
+- 聊天：私聊「对方正在输入...」、群聊「名称正在输入...」（多人超宽压缩为「名称，名称等正在输入...」），私聊已读/未读回执，群聊不显示已读；SSE `/api/social/events` 驱动未读与会话更新。**2026-12-31 体验优化（本地已提交，未推送/未部署）**：乐观发送（点击/回车立即上屏 `pending` 气泡并清空输入框，确认后按 `localId` 原地替换，失败标红可点击重发；聊天与奶歌房间聊天都支持）；服务端 `sendDirect/sendGroup` 返回 `{ok,message}` 并 `emitMessage` 定向推给会话参与者，`notifyUsers` 定向结构更新，`POST /api/social/read` + `read` 事件，`/api/social/messages` 只取最后 300 条；全站在线状态（在线 = 至少一条社交 SSE 连接，`App.vue` 非登录/后台页都连着，`presence` 只推给好友+同群，`getSnapshot` 带 `online`，`AppAvatar :online` 画右下角小绿点，显示在聊天头部/会话列表/群成员/联系人卡片/首页最近消息）；快照缓存 `sessionStorage` + 会话消息页内缓存，已读上报 160ms 节流 + `flushRead`（keepalive）在切会话/卸载/`pagehide`/隐藏时补发；`app.ts` 全局 gzip（阈值 1024，跳过 `/events` 与 `/api/songs/stream/`）；`web/src/lib/prefetch.ts` 分包预取（登录后空闲预取四个 Tab、趣物页预取奶歌/游戏/`legacy/game.js`、全局链接意图预取）。实测：上屏 18–25ms、连发 5 条 85ms、慢网 400ms 仍 24ms 上屏、切聊天 38ms / 奶歌 80ms / 游戏首页 156ms。
 - 用户体系：`User.username`（账号，唯一，仅用于登录、不可修改）+ `User.nickname`（昵称，全站展示，注册可填、`POST /api/social/profile` 可改，1–16 字，空值回退账号）+ `User.isGuest`（访客标记）。好友/群聊/消息/正在输入/群主名/管理后台全部展示昵称。
 - 访客进入：登录页「以访客身份进入」→ `POST /api/auth/guest`（`guestService.ts`）创建 `guest_`+6 位临时账号、昵称「访客NNNN」、随机口令占位；不能上传/更换头像（接口 403 + 「我的」页隐藏入口），不能密码登录，不占正式名册名额；退出即删，闲置 24 小时自动清理（启动时 + 每 30 分钟），同时在线上限 80。管理后台 `/admin` 有「允许访客进入」开关（`AppSetting` 表 key `guest_entry_enabled`，`settingsService.ts` 缓存 + `GET /api/auth/config` 给登录页）：关闭后登录页隐藏入口、`POST /api/auth/guest` 403、`resolveSessionUser` 把访客视为未登录（全部接口/SSE 401）并清理所有访客账号。
 - 管理后台 `/admin`（独立会话，不在导航）：概览（不含访客）、用户搜索/停用/恢复/重置口令/删除、「快速创建账户」（昵称/账号/口令可选，留空自动生成，创建后展示一次性账号+口令）、访客标记徽章、邀请口令批量生成/收回/清理、改密码；防爆破按 IP 与全局锁定；登录页有剩余次数、`mm:ss` 倒计时、显示密码、失败诊断（长度/空白/字符码）。
@@ -34,8 +34,8 @@
 ## 已知遗留 / 下一步
 - 腾讯云 `43.139.191.225` 上仍是旧零依赖版本（systemd `naijia-world`，`127.0.0.1:4173`）；迁到新栈需在服务器装 MySQL 8 / Node 22、`npm install`、`db:push`、`npm run build`、改 systemd 启动为 `npm start`。
 - 域名 `milkhome.site` 备案中，80/443 未开；之后用 Caddy 反代 `127.0.0.1:4173` 并配 HTTPS。
-- 正在输入状态、管理登录限速、奶歌房间/歌曲缓存存在进程内存，多实例部署前要换共享存储；网易云接口为非官方公开 API，随时可能变动或失效。
-- GitHub 访问已恢复（2026-12-30 晚 `git ls-remote` 与 push 均成功），本地与 origin/main 已同步。
+- 正在输入状态、在线用户集合（社交 SSE）、管理登录限速、奶歌房间/歌曲缓存存在进程内存，多实例部署前要换共享存储；网易云接口为非官方公开 API，随时可能变动或失效。
+- 2026-12-31 本地有两个未推送提交：`816c753`（奶歌声音修复）与本次「聊天乐观发送 + 预取 + 在线小绿点」，用户要求**等其明确通知再 push 和部署**；线上仍是 `938a288`（不含这两项）。GitHub 访问正常（2026-12-30 晚 push 成功）。
 - 根目录旧版 `server.mjs / src / public` 仍保留可运行但不再开发。
 
 ## 固定规则

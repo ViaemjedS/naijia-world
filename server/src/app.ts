@@ -17,6 +17,16 @@ export function createApp(): express.Express {
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
+  // 文本型响应统一 gzip（快照 / 消息列表等 JSON 体积可降 5–10 倍，慢网下明显提速）；
+  // SSE 长连接与音频流必须跳过，避免缓冲导致事件延迟或 Range 失效。
+  app.use(compression({
+    threshold: 1024,
+    filter: (req, res) => {
+      const url = req.originalUrl || req.url || '';
+      if (/\/events(?:\?|$)/.test(url) || url.startsWith('/api/songs/stream/')) return false;
+      return compression.filter(req, res);
+    },
+  }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, now: Date.now() });
@@ -31,15 +41,6 @@ export function createApp(): express.Express {
   });
 
   if (config.isProd) {
-    // 只压缩前端静态资源；/api/*（含 SSE）保持原样，避免缓冲影响推送
-    app.use(compression({
-      threshold: 1024,
-      filter: (req, res) => {
-        const url = req.originalUrl || req.url || '';
-        if (url.startsWith('/api/')) return false;
-        return compression.filter(req, res);
-      },
-    }));
     app.use(express.static(config.webDist, {
       index: false,
       setHeaders(res, filePath) {

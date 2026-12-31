@@ -5,14 +5,14 @@ import { SONG_CATALOG, type SongDef } from '../data/songCatalog.js';
 import { badRequest, conflict, forbidden, notFound, tooMany } from '../lib/errors.js';
 import type { AuthUser } from './authService.js';
 import {
-  buildNeteaseTrack,
-  fetchNeteaseLyrics,
-  getRememberedSummary,
-  isNeteaseSongId,
-  neteaseIdOf,
-  resolveNeteaseStreamUrl,
-  searchNeteaseSongs,
-} from './neteaseService.js';
+  buildMusicTrack,
+  ensureMusicPlayable,
+  fetchMusicLyrics,
+  getRememberedMusicSummary,
+  isExternalSongId,
+  resolveMusicAudio,
+  searchAllSongs,
+} from './musicService.js';
 
 // ---------- 常量 ----------
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -29,7 +29,7 @@ const IDLE_ROOM_TTL_MS = 6 * 60 * 60 * 1000;
 const API_PRESENCE_WINDOW_MS = 10 * 1000;
 
 const SONG_BY_ID = new Map<string, SongDef>(SONG_CATALOG.map((song) => [song.id, song]));
-/** 外部（网易云）曲目注册表：仅在内存中保留，最多 MAX_EXTERNAL_TRACKS 首，优先淘汰未被房间引用的旧曲目。 */
+/** 外部（网易云 / QQ 音乐 / 酷狗 / 酷我）曲目注册表：仅在内存中保留，最多 MAX_EXTERNAL_TRACKS 首，优先淘汰未被房间引用的旧曲目。 */
 const externalTracks = new Map<string, SongDef>();
 const MAX_EXTERNAL_TRACKS = 400;
 
@@ -611,20 +611,17 @@ export async function leaveSongRoom(user: AuthUser, rawCode: unknown) {
 async function resolveTrackForQueue(songId: string): Promise<SongDef> {
   const builtin = SONG_BY_ID.get(songId);
   if (builtin) return builtin;
-  if (!isNeteaseSongId(songId)) throw badRequest('歌曲不存在。');
+  if (!isExternalSongId(songId)) throw badRequest('歌曲不存在。');
   const existing = externalTracks.get(songId);
-  const summary = getRememberedSummary(songId);
-  if (!existing && !summary) throw conflict('搜索结果已过期，请重新搜索这首歌。');
-  if (summary && !summary.playable) throw conflict('这首歌受版权或 VIP 限制，暂时无法播放，换一首吧。');
-  if (existing) {
-    // 服务器所在地区可能无法解析网易云播放链接，这里只做尽力预热，真正的播放由前端代理/直连兜底
-    void resolveNeteaseStreamUrl(neteaseIdOf(songId)).catch(() => {});
-    return existing;
-  }
-  const source = summary!;
-  void resolveNeteaseStreamUrl(source.neteaseId).catch(() => {});
-  const lyrics = await fetchNeteaseLyrics(source.neteaseId);
-  const track = buildNeteaseTrack(source, lyrics);
+  if (existing) return existing;
+  const summary = getRememberedMusicSummary(songId);
+  if (!summary) throw conflict('搜索结果已过期，请重新搜索这首歌。');
+  const [playable, lyrics] = await Promise.all([
+    ensureMusicPlayable(songId).catch(() => false),
+    fetchMusicLyrics(summary).catch(() => []),
+  ]);
+  if (!playable) throw conflict('这首歌暂时找不到可播放的完整音源，换一首试试。');
+  const track = buildMusicTrack(summary, lyrics);
   rememberExternalTrack(track);
   return track;
 }
@@ -635,7 +632,7 @@ export async function queueSong(user: AuthUser, rawCode: unknown, rawSongId: unk
   let member = room.members.get(user.id);
   if (!member) throw forbidden('你不在这个房间里。');
   const rawId = String(rawSongId ?? '');
-  if (!SONG_BY_ID.has(rawId) && !isNeteaseSongId(rawId)) throw badRequest('歌曲不存在。');
+  if (!SONG_BY_ID.has(rawId) && !isExternalSongId(rawId)) throw badRequest('歌曲不存在。');
   if (room.queue.length >= MAX_QUEUE) throw conflict('队列已满，等当前歌曲播完再点吧。');
   if (room.current?.songId === rawId || room.queue.some((item) => item.songId === rawId)) {
     throw conflict('这首歌已经在播放或队列里了。');
@@ -873,29 +870,40 @@ export function subscribeSongUser(userId: string, res: Response): () => void {
 
 // ---------- 对外：曲库检索与单曲详情 ----------
 export async function searchSongs(rawQuery: unknown) {
-  return { results: await searchNeteaseSongs(rawQuery) };
+  return { results: await searchAllSongs(rawQuery) };
 }
 
 export async function getSongTrack(rawSongId: unknown): Promise<SongDef> {
   const id = String(rawSongId ?? '');
   const builtin = SONG_BY_ID.get(id);
   if (builtin) return builtin;
-  if (!isNeteaseSongId(id)) throw notFound('歌曲不存在。');
+  if (!isExternalSongId(id)) throw notFound('歌曲不存在。');
   const existing = externalTracks.get(id);
   if (existing) return existing;
-  const summary = getRememberedSummary(id);
+  const summary = getRememberedMusicSummary(id);
   if (!summary) throw notFound('歌曲信息已过期，请重新搜索。');
-  const lyrics = await fetchNeteaseLyrics(summary.neteaseId);
-  const track = buildNeteaseTrack(summary, lyrics);
+  const lyrics = await fetchMusicLyrics(summary);
+  const track = buildMusicTrack(summary, lyrics);
   rememberExternalTrack(track);
   return track;
 }
 
-export function getNeteaseStreamTarget(rawSongId: unknown): { songId: string; neteaseId: string } {
+/** 校验外部曲目存在（曲目表或摘要缓存中），返回供流代理使用的 songId。 */
+export function getStreamTarget(rawSongId: unknown): { songId: string } {
   const id = String(rawSongId ?? '');
-  if (!isNeteaseSongId(id)) throw notFound('音频不存在。');
-  if (!externalTracks.has(id) && !getRememberedSummary(id)) throw notFound('歌曲信息已过期，请重新搜索。');
-  return { songId: id, neteaseId: neteaseIdOf(id) };
+  if (!isExternalSongId(id)) throw notFound('音频不存在。');
+  if (!externalTracks.has(id) && !getRememberedMusicSummary(id)) throw notFound('歌曲信息已过期，请重新搜索。');
+  return { songId: id };
+}
+
+/** 返回客户端可用的播放地址候选解析结果（直连各平台 CDN；无可用直连时返回 null 由前端切代理）。 */
+export async function resolveSongAudio(rawSongId: unknown, opts: { exclude?: string[]; force?: boolean } = {}) {
+  const id = String(rawSongId ?? '');
+  const builtin = SONG_BY_ID.get(id);
+  if (builtin) return { url: builtin.audioUrl, kind: 'builtin' as const, source: 'builtin', songId: id };
+  if (!isExternalSongId(id)) throw notFound('歌曲不存在。');
+  if (!externalTracks.has(id) && !getRememberedMusicSummary(id)) throw notFound('歌曲信息已过期，请重新搜索。');
+  return resolveMusicAudio(id, { excludeSources: opts.exclude, force: opts.force });
 }
 
 // ---------- 周期清理 ----------

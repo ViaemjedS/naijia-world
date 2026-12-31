@@ -4,7 +4,7 @@ import { requireAuth } from '../services/authService.js';
 import { tooMany } from '../lib/errors.js';
 import { tooManyAttempts } from '../lib/rateLimit.js';
 import * as songs from '../services/songService.js';
-import { NET_UA, resolveNeteaseStreamUrl } from '../services/neteaseService.js';
+import { resolveProxyUpstream } from '../services/musicService.js';
 
 export const songsRouter = Router();
 
@@ -53,19 +53,38 @@ songsRouter.get('/events', (req, res) => {
   songs.subscribeSongUser(req.user!.id, res);
 });
 
-/** 网易云音频代理：Range 透传 + 链接过期/失败时自动重新解析一次，不落盘、不暴露源地址。 */
+/** 解析当前曲目的可播放直连地址（网易云外链 / QQ、酷狗、酷我 CDN），失败时返回 url:null 由前端切服务端代理。 */
+songsRouter.get('/audio/:songId', async (req, res) => {
+  const songId = String(req.params.songId || '');
+  const exclude = String(req.query.exclude || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const force = req.query.force === '1';
+  const result = await songs.resolveSongAudio(songId, { exclude, force });
+  res.json({
+    url: result?.url || null,
+    kind: result?.kind || null,
+    source: result?.source || null,
+    songId: result?.songId || songId,
+    proxyUrl: `/api/songs/stream/${encodeURIComponent(songId)}`,
+  });
+});
+
+/** 外部音源代理：Range 透传 + 链接过期/失败时自动重新解析并尝试备选音源，不落盘、不暴露源地址。 */
 songsRouter.get('/stream/:songId', async (req, res) => {
-  const { neteaseId } = songs.getNeteaseStreamTarget(req.params.songId);
+  const { songId } = songs.getStreamTarget(req.params.songId);
   const range = typeof req.headers.range === 'string' ? req.headers.range : '';
   const controller = new AbortController();
   let upstream: Response | null = null;
   try {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        const url = await resolveNeteaseStreamUrl(neteaseId, attempt > 0);
-        const headers: Record<string, string> = { 'User-Agent': NET_UA, Accept: '*/*' };
+        const target = await resolveProxyUpstream(songId, attempt > 0);
+        if (!target) continue;
+        const headers: Record<string, string> = { ...target.headers, Accept: '*/*' };
         if (range) headers.Range = range;
-        const response = await fetch(url, { headers, signal: controller.signal });
+        const response = await fetch(target.url, { headers, signal: controller.signal });
         if (response.status === 200 || response.status === 206) {
           upstream = response;
           break;

@@ -14,11 +14,12 @@ import '../styles/song.css';
 defineOptions({ name: 'SongPage' });
 
 // ---------- 类型 ----------
+type SongSource = 'builtin' | 'netease' | 'qq' | 'kugou' | 'kuwo';
 interface LyricLine { t: number; text: string }
 interface Palette { bg: string; accent: string; ink: string; soft: string }
 interface TrackSummary {
   id: string;
-  source: 'builtin' | 'netease';
+  source: SongSource;
   title: string;
   artist: string;
   album: string;
@@ -43,7 +44,7 @@ interface QueueItem {
   palette: Palette | null;
   coverUrl: string;
   audioUrl?: string;
-  source: 'builtin' | 'netease';
+  source: SongSource;
   addedBy: { id: string; nickname: string };
   addedAt: number;
 }
@@ -99,8 +100,18 @@ interface InviteItem {
   memberCount: number;
   onlineCount: number;
 }
-interface SearchItem extends TrackSummary {
-  neteaseId: string;
+interface SearchItem {
+  id: string;
+  source: SongSource;
+  sourceId: string;
+  title: string;
+  artist: string;
+  album: string;
+  durationMs: number;
+  coverUrl: string;
+  palette: Palette;
+  icon: string;
+  tags: string[];
   playable: boolean;
 }
 interface FriendItem {
@@ -114,6 +125,18 @@ interface EnterResponse {
   code: string;
   room: RoomView;
   chat: ChatMessage[];
+}
+
+const SOURCE_LABELS: Record<string, string> = {
+  builtin: '奶歌精选',
+  netease: '网易云',
+  qq: 'QQ音乐',
+  kugou: '酷狗',
+  kuwo: '酷我',
+};
+
+function sourceLabel(source?: string): string {
+  return SOURCE_LABELS[source || ''] || '';
 }
 
 const HOT_TERMS = ['起风了', '晴天', '稻香', '告白气球', '海阔天空', '孤勇者', '兰亭序', '青花瓷'];
@@ -189,7 +212,7 @@ let chatTempSeq = 0;
 const skipWait = ref(false);
 const queueingId = ref('');
 const removingItemId = ref('');
-const libSource = ref<'netease' | 'builtin'>('netease');
+const libSource = ref<'online' | 'builtin'>('online');
 const searchQuery = ref('');
 const searchResults = ref<SearchItem[]>([]);
 const searchDone = ref(false);
@@ -273,7 +296,10 @@ let clockTimer = 0;
 let invitesTimer = 0;
 let loadedSongId = '';
 let retriedSongId = '';
-let audioRoute: 'proxy' | 'direct' = 'proxy';
+let audioTriedSources: string[] = [];
+let audioCurrentSource = '';
+let audioProxyFallback = false;
+let audioResolveSeq = 0;
 let slowNoticeSongId = '';
 let slowTimer = 0;
 let lastSeekAt = 0;
@@ -287,26 +313,14 @@ function targetSec(cur: CurrentView): number {
   return Math.max(0, Math.min(cur.durationMs / 1000, (serverNow() - cur.startedAt) / 1000));
 }
 
-function isNeteaseSong(songId: string, source?: string): boolean {
-  return source === 'netease' || songId.startsWith('ne_');
+/** 外部曲目（网易云 / QQ 音乐 / 酷狗 / 酷我）统一由服务端解析可播放直连地址，失败再走服务端代理。 */
+function isExternalSong(songId: string, source?: string): boolean {
+  if (source && source !== 'builtin') return true;
+  return /^(ne|qq|kg|kw)_/.test(songId);
 }
 
-/** 网易云外链：国内网络下浏览器可直接跟随 302 拿到 CDN 地址，比经海外服务器中转快得多。 */
-function neteaseDirectUrl(songId: string): string {
-  const id = songId.startsWith('ne_') ? songId.slice(3) : songId;
-  return `https://music.163.com/song/media/outer/url?id=${encodeURIComponent(id)}.mp3`;
-}
-
-function neteaseProxyUrl(songId: string): string {
+function proxyUrlOf(songId: string): string {
   return `/api/songs/stream/${encodeURIComponent(songId)}`;
-}
-
-function audioUrlOf(songId: string, fallback?: string, source?: string): string {
-  const known = trackById(songId)?.audioUrl;
-  if (known) return known;
-  if (fallback) return fallback;
-  if (isNeteaseSong(songId, source)) return neteaseProxyUrl(songId);
-  return '';
 }
 
 function clearSlowNotice(): void {
@@ -331,6 +345,8 @@ function armSlowNotice(): void {
 
 function stopAudio(): void {
   const audio = audioEl.value;
+  audioResolveSeq += 1;
+  audioCurrentSource = '';
   if (!audio) return;
   clearSlowNotice();
   try {
@@ -431,23 +447,9 @@ function alignAudio(): void {
   if (drift > 10 || drift < -1.2) seekToTarget(audio, target);
 }
 
-function syncAudioToRoom(): void {
+function applyAudioSrc(url: string, cur: CurrentView): void {
   const audio = audioEl.value;
-  const cur = current.value;
-  if (!audio) return;
-  if (!cur) {
-    loadedSongId = '';
-    stopAudio();
-    audioState.value = 'idle';
-    return;
-  }
-  const meta = currentMeta.value;
-  let url = audioUrlOf(cur.songId, meta?.audioUrl, meta?.source);
-  if (isNeteaseSong(cur.songId, meta?.source)) {
-    // 网易云曲目默认让浏览器直连外链（国内 CDN 速度远快于海外服务器中转），失败时再回退服务端代理
-    url = audioRoute === 'direct' ? neteaseDirectUrl(cur.songId) : neteaseProxyUrl(cur.songId);
-  }
-  if (!url) return;
+  if (!audio || !url) return;
   loadedSongId = cur.songId;
   loadedStartedAt = cur.startedAt;
   audioBlocked.value = false;
@@ -461,6 +463,51 @@ function syncAudioToRoom(): void {
     audio.load();
   } else {
     alignAudio();
+  }
+}
+
+/**
+ * 切到新曲目时开始加载：
+ * - 内置精选曲目直接用本站静态地址；
+ * - 外部曲目先向服务端要一个可播放直连地址（各平台 CDN，国内速度快），解析失败或加载失败再回退服务端代理。
+ */
+async function resolveAndLoadAudio(cur: CurrentView): Promise<void> {
+  const songId = cur.songId;
+  const meta = currentMeta.value;
+  const external = isExternalSong(songId, meta?.source);
+  const seq = ++audioResolveSeq;
+  loadedSongId = songId;
+  loadedStartedAt = cur.startedAt;
+  audioState.value = 'loading';
+  clearSlowNotice();
+  if (!external) {
+    const url = meta?.audioUrl || trackById(songId)?.audioUrl || '';
+    if (url) applyAudioSrc(url, cur);
+    return;
+  }
+  if (audioProxyFallback) {
+    applyAudioSrc(proxyUrlOf(songId), cur);
+    return;
+  }
+  try {
+    const params = new URLSearchParams();
+    if (audioTriedSources.length) params.set('exclude', audioTriedSources.join(','));
+    const qs = params.toString();
+    const res = await api<{ url: string | null; source?: string | null; kind?: string | null }>(
+      `/api/songs/audio/${encodeURIComponent(songId)}${qs ? `?${qs}` : ''}`,
+    );
+    if (seq !== audioResolveSeq || current.value?.songId !== songId) return;
+    if (res?.url) {
+      audioCurrentSource = res.source || meta?.source || '';
+      applyAudioSrc(res.url, cur);
+    } else {
+      audioProxyFallback = true;
+      applyAudioSrc(proxyUrlOf(songId), cur);
+    }
+  } catch {
+    if (seq !== audioResolveSeq || current.value?.songId !== songId) return;
+    audioProxyFallback = true;
+    applyAudioSrc(proxyUrlOf(songId), cur);
   }
 }
 
@@ -502,15 +549,23 @@ function onAudioError(): void {
   const cur = current.value;
   if (!cur || loadedSongId !== cur.songId) return;
   clearSlowNotice();
-  const netease = isNeteaseSong(cur.songId, currentMeta.value?.source);
-  // 浏览器直连网易云 CDN 失败（版权限制、网络）时，回退到服务端代理再试一次
-  if (netease && audioRoute === 'direct') {
-    audioRoute = 'proxy';
-    retriedSongId = cur.songId;
+  const external = isExternalSong(cur.songId, currentMeta.value?.source);
+  // 外部曲目直连 CDN 加载失败（链接过期 / 版权限制 / 网络）：记下该音源，换下一个候选音源或回退服务端代理
+  if (external && !audioProxyFallback) {
+    if (audioCurrentSource && !audioTriedSources.includes(audioCurrentSource)) {
+      audioTriedSources.push(audioCurrentSource);
+    }
+    audioCurrentSource = '';
     audioState.value = 'loading';
+    if (audioTriedSources.length < 4) {
+      loadedSongId = '';
+      void resolveAndLoadAudio(cur);
+      return;
+    }
+    audioProxyFallback = true;
     loadedSongId = '';
     forceReload = true;
-    syncAudioToRoom();
+    void resolveAndLoadAudio(cur);
     return;
   }
   if (retriedSongId !== cur.songId) {
@@ -518,9 +573,9 @@ function onAudioError(): void {
     audioState.value = 'loading';
     loadedSongId = '';
     window.setTimeout(() => {
-      if (current.value?.songId === cur.songId) {
+      if (current.value?.songId === cur.songId && current.value) {
         forceReload = true;
-        syncAudioToRoom();
+        void resolveAndLoadAudio(current.value);
       }
     }, 900);
     return;
@@ -607,11 +662,13 @@ watch(
     lyricsFailed.value = false;
     void ensureTrack(songId);
     if (loadedSongId !== songId) {
-      audioRoute = isNeteaseSong(songId) ? 'direct' : 'proxy';
+      audioProxyFallback = false;
+      audioTriedSources = [];
+      audioCurrentSource = '';
       retriedSongId = '';
       slowNoticeSongId = '';
       lastSeekAt = 0;
-      syncAudioToRoom();
+      void resolveAndLoadAudio(cur);
     } else if (cur.startedAt !== loadedStartedAt) {
       // 同一首歌被重新开始（重播）：直接跳到新的房间进度
       loadedStartedAt = cur.startedAt;
@@ -1389,7 +1446,7 @@ function localStorageFix(): void {
           <div class="ng-hero-copy">
             <span class="ng-hero-tag">实时同步 · 零延迟歌词</span>
             <h2>开一个房间，<br>把耳机分给朋友一半。</h2>
-            <p>网易云点歌 + 奶歌原创精选，全房间同步播放；切歌要过半数同意，歌词跟着旋律滚动，边听边聊。</p>
+            <p>全网多平台点歌（网易云 / QQ音乐 / 酷狗 / 酷我）+ 奶歌原创精选，全房间同步播放；切歌要过半数同意，歌词跟着旋律滚动，边听边聊。</p>
             <ul class="ng-hero-features">
               <li><AppIcon name="volume" :size="15" /> 全房间同步进度</li>
               <li><AppIcon name="lyrics" :size="15" /> 滚动歌词</li>
@@ -1525,7 +1582,7 @@ function localStorageFix(): void {
                   <i class="ng-eq" :class="{ on: Boolean(current) && !audioBlocked && audioState === 'playing' }"><i></i><i></i><i></i><i></i></i>
                   {{ current ? (audioBlocked ? '等待开启声音' : audioState === 'buffering' || audioState === 'loading' ? '缓冲中…' : audioState === 'error' ? '播放异常' : '正在播放') : '等待点歌' }}
                 </span>
-                <span v-if="currentSongSource" class="ng-src-tag" :class="{ builtin: currentSongSource === 'builtin' }">{{ currentSongSource === 'netease' ? '网易云' : '奶歌精选' }}</span>
+                <span v-if="currentSongSource" class="ng-src-tag" :class="currentSongSource === 'builtin' ? 'builtin' : currentSongSource">{{ sourceLabel(currentSongSource) }}</span>
                 <span v-if="current && currentMeta" class="ng-now-badge" :class="audioState">{{ audioState === 'playing' ? '已同步' : audioState === 'buffering' || audioState === 'loading' ? '缓冲中' : audioState === 'error' ? '播放异常' : audioBlocked ? '待开启声音' : '同步中' }}</span>
               </div>
               <template v-if="currentMeta">
@@ -1560,7 +1617,7 @@ function localStorageFix(): void {
                   </span>
                 </template>
                 <template v-else>
-                  <button type="button" class="nj-btn nj-btn-primary" @click="libSource = 'netease'; openSide('library')">
+                  <button type="button" class="nj-btn nj-btn-primary" @click="libSource = 'online'; openSide('library')">
                     <AppIcon name="music" :size="16" /> 去点歌
                   </button>
                   <span class="ng-skip-hint">点歌后自动开始播放，全房间同步。</span>
@@ -1653,10 +1710,10 @@ function localStorageFix(): void {
           <!-- 点歌 -->
           <div v-show="sideTab === 'library'" class="ng-side-panel ng-library-panel">
             <div class="ng-lib-tabs">
-              <button type="button" :class="{ active: libSource === 'netease' }" @click="libSource = 'netease'">网易云点歌</button>
+              <button type="button" :class="{ active: libSource === 'online' }" @click="libSource = 'online'">全网点歌</button>
               <button type="button" :class="{ active: libSource === 'builtin' }" @click="libSource = 'builtin'">奶歌精选</button>
             </div>
-            <template v-if="libSource === 'netease'">
+            <template v-if="libSource === 'online'">
               <form class="ng-search" @submit.prevent="runSearch(searchQuery)">
                 <AppIcon name="search" :size="16" />
                 <input v-model="searchQuery" type="search" maxlength="60" placeholder="搜歌名 / 歌手 / 专辑…" autocomplete="off" enterkeyhint="search">
@@ -1668,9 +1725,9 @@ function localStorageFix(): void {
                 <div class="ng-chip-row">
                   <button v-for="term in HOT_TERMS" :key="term" type="button" @click="quickSearch(term)">{{ term }}</button>
                 </div>
-                <p class="ng-lib-note">曲目来自网易云公开搜索接口，仅供在线试听；版权 / VIP 受限的曲目会标注为不可点播。</p>
+                <p class="ng-lib-note">聚合网易云 / QQ音乐 / 酷狗 / 酷我四个平台搜索，仅供在线试听；版权 / VIP 受限的曲目会标注为不可点播。</p>
               </div>
-              <div v-else-if="searching" class="ng-panel-empty small">正在搜索网易云曲库…</div>
+              <div v-else-if="searching" class="ng-panel-empty small">正在搜索网易云 / QQ音乐 / 酷狗 / 酷我曲库…</div>
               <div v-else-if="searchError" class="ng-panel-empty error">
                 <p>{{ searchError }}</p>
                 <button type="button" class="nj-btn nj-btn-soft ng-btn-sm" @click="runSearch(searchQuery)">重试</button>
@@ -1680,7 +1737,7 @@ function localStorageFix(): void {
                 <div v-for="item in searchResults" :key="item.id" class="ng-song-row">
                   <SongCover :song="item" :size="44" />
                   <div class="ng-song-meta">
-                    <strong>{{ item.title }}</strong>
+                    <strong class="ng-song-title"><span>{{ item.title }}</span><i class="ng-src-chip" :class="item.source">{{ sourceLabel(item.source) }}</i></strong>
                     <span>{{ item.artist }}<em v-if="item.album"> · {{ item.album }}</em></span>
                   </div>
                   <span class="ng-song-dur">{{ formatDuration(item.durationMs) }}</span>
@@ -1695,7 +1752,7 @@ function localStorageFix(): void {
               </div>
             </template>
             <template v-else>
-              <p class="ng-lib-note builtin">奶歌原创机内伴奏 · 本地加载秒开不卡顿，与网易云曲目一样参与同步播放、歌词与切歌投票。</p>
+              <p class="ng-lib-note builtin">奶歌原创机内伴奏 · 本地加载秒开不卡顿，与在线曲目一样参与同步播放、歌词与切歌投票。</p>
               <div class="ng-song-list">
                 <div v-for="song in catalog" :key="song.id" class="ng-song-row">
                   <SongCover :song="song" :size="44" />
@@ -1731,7 +1788,7 @@ function localStorageFix(): void {
               <div v-if="room.queue.length" class="ng-queue-head"><strong>接下来播放</strong><span>{{ room.queue.length }} 首</span></div>
               <div v-if="!room.queue.length" class="ng-panel-empty small">
                 队列空空的，去点首歌吧。
-                <button type="button" class="nj-btn nj-btn-soft ng-btn-sm" @click="libSource = 'netease'; selectSideTab('library')">去点歌</button>
+                <button type="button" class="nj-btn nj-btn-soft ng-btn-sm" @click="libSource = 'online'; selectSideTab('library')">去点歌</button>
               </div>
               <div v-else class="ng-queue-list">
                 <div v-for="(item, index) in room.queue" :key="item.itemId" class="ng-queue-row">

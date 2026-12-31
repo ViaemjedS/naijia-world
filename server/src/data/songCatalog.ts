@@ -13,7 +13,7 @@ export interface SongPalette {
   soft: string;
 }
 
-export type SongSource = 'builtin' | 'netease';
+export type SongSource = 'builtin' | 'netease' | 'qq' | 'kugou' | 'kuwo';
 
 export interface SongDef {
   id: string;

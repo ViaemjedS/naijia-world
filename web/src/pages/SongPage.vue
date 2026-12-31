@@ -147,6 +147,77 @@ function sourceLabel(source?: string): string {
 }
 
 const HOT_TERMS = ['起风了', '海阔天空', '后来', '光年之外', '小美满', '孤勇者', '周深', '林俊杰'];
+const SEARCH_CACHE_KEY = 'nj_song_search_v1';
+const SEARCH_CACHE_TTL = 30 * 60 * 1000;
+const SEARCH_CACHE_MAX = 24;
+const SEARCH_DEBOUNCE_MS = 150;
+
+interface SearchCacheEntry { ts: number; items: SearchItem[] }
+let searchClientCache: Map<string, SearchCacheEntry> | null = null;
+
+function searchCacheKey(query: string): string {
+  return query.replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function loadSearchClientCache(): Map<string, SearchCacheEntry> {
+  if (searchClientCache) return searchClientCache;
+  const cache = new Map<string, SearchCacheEntry>();
+  try {
+    const raw = sessionStorage.getItem(SEARCH_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, SearchCacheEntry>;
+      for (const [key, entry] of Object.entries(parsed || {})) {
+        if (entry && Array.isArray(entry.items) && typeof entry.ts === 'number') cache.set(key, entry);
+      }
+    }
+  } catch {
+    /* 忽略存储异常 */
+  }
+  searchClientCache = cache;
+  return cache;
+}
+
+function persistSearchClientCache(cache: Map<string, SearchCacheEntry>): void {
+  try {
+    const now = Date.now();
+    const entries = [...cache.entries()]
+      .filter(([, entry]) => now - entry.ts < SEARCH_CACHE_TTL)
+      .sort((a, b) => b[1].ts - a[1].ts)
+      .slice(0, SEARCH_CACHE_MAX);
+    sessionStorage.setItem(SEARCH_CACHE_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    /* 存储满了就放弃持久化，不影响内存缓存 */
+  }
+}
+
+function dedupeSearchItems(items: SearchItem[]): SearchItem[] {
+  const seen = new Set<string>();
+  return (items || []).filter((item) => {
+    if (seen.has(item.id)) return false;
+    seen.add(item.id);
+    return true;
+  });
+}
+
+function readSearchClientCache(query: string): SearchItem[] | null {
+  const cache = loadSearchClientCache();
+  const key = searchCacheKey(query);
+  const entry = cache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.ts > SEARCH_CACHE_TTL) {
+    cache.delete(key);
+    return null;
+  }
+  return entry.items;
+}
+
+function writeSearchClientCache(query: string, items: SearchItem[]): void {
+  const cache = loadSearchClientCache();
+  const key = searchCacheKey(query);
+  cache.delete(key);
+  cache.set(key, { ts: Date.now(), items });
+  persistSearchClientCache(cache);
+}
 const DEFAULT_PALETTE: Palette = { bg: '#ffe3cf', accent: '#df7a4f', ink: '#522817', soft: '#fff4ec' };
 const MAX_CHAT = 120;
 
@@ -1122,6 +1193,26 @@ function retryChat(msg: ChatMessage): void {
 }
 
 // ---------- 侧栏 / 点歌搜索 ----------
+let hotSearchWarmedAt = 0;
+function warmHotSearchCache(): void {
+  if (typeof window === 'undefined') return;
+  if (Date.now() - hotSearchWarmedAt < 5 * 60 * 1000) return;
+  hotSearchWarmedAt = Date.now();
+  const now = Date.now();
+  for (const term of HOT_TERMS) {
+    const entry = loadSearchClientCache().get(searchCacheKey(term));
+    if (entry && now - entry.ts < SEARCH_CACHE_TTL - 60_000) continue;
+    void api<{ results: SearchItem[] }>(`/api/songs/search?q=${encodeURIComponent(term)}`)
+      .then((res) => {
+        const items = dedupeSearchItems(res.results || []);
+        if (items.length) writeSearchClientCache(term, items);
+      })
+      .catch(() => {
+        /* 预取失败不影响手输搜索 */
+      });
+  }
+}
+
 function selectSideTab(tab: 'chat' | 'library' | 'queue'): void {
   sideTab.value = tab;
   if (!isDesktop.value) sideOpen.value = true;
@@ -1129,6 +1220,7 @@ function selectSideTab(tab: 'chat' | 'library' | 'queue'): void {
     unread.value = 0;
     void nextTick(() => scrollChatToBottom(false));
   }
+  if (tab === 'library') warmHotSearchCache();
 }
 
 function openSide(tab: 'chat' | 'library' | 'queue'): void {
@@ -1157,27 +1249,34 @@ function clearSearch(): void {
   searchError.value = '';
 }
 
-async function runSearch(raw: string): Promise<void> {
-  const query = String(raw || '').trim();
+async function runSearch(raw: string, opts: { force?: boolean } = {}): Promise<void> {
+  const query = String(raw || '').replace(/\s+/g, ' ').trim();
   if (!query) return;
   if (searchTimer) window.clearTimeout(searchTimer);
   searchTimer = undefined;
+  // 本地命中（30 分钟内搜过）：瞬间出结果，不发请求
+  if (!opts.force) {
+    const cached = readSearchClientCache(query);
+    if (cached) {
+      searchSeq += 1;
+      searchResults.value = cached;
+      searchDone.value = true;
+      searchError.value = '';
+      searching.value = false;
+      return;
+    }
+  }
   const seq = ++searchSeq;
   searching.value = true;
   searchDone.value = false;
   searchError.value = '';
-  searchResults.value = [];
   try {
     const res = await api<{ results: SearchItem[] }>(`/api/songs/search?q=${encodeURIComponent(query)}`);
     if (seq !== searchSeq) return;
-    // 同名曲目只保留一条（官方结果里可能同时有原唱/翻唱不同条目，但 id 重复时去重）
-    const seen = new Set<string>();
-    searchResults.value = (res.results || []).filter((item) => {
-      if (seen.has(item.id)) return false;
-      seen.add(item.id);
-      return true;
-    });
+    const items = dedupeSearchItems(res.results || []);
+    searchResults.value = items;
     searchDone.value = true;
+    writeSearchClientCache(query, items);
   } catch (error) {
     if (seq !== searchSeq) return;
     searchDone.value = true;
@@ -1216,7 +1315,7 @@ watch(searchQuery, (value) => {
   }
   searchTimer = window.setTimeout(() => {
     void runSearch(query);
-  }, 300);
+  }, SEARCH_DEBOUNCE_MS);
 });
 
 // ---------- 好友邀请 ----------
@@ -1778,7 +1877,7 @@ function localStorageFix(): void {
               <div v-else-if="searching" class="ng-panel-empty small">正在搜索网易云曲库…</div>
               <div v-else-if="searchError" class="ng-panel-empty error">
                 <p>{{ searchError }}</p>
-                <button type="button" class="nj-btn nj-btn-soft ng-btn-sm" @click="runSearch(searchQuery)">重试</button>
+                <button type="button" class="nj-btn nj-btn-soft ng-btn-sm" @click="runSearch(searchQuery, { force: true })">重试</button>
               </div>
               <div v-else-if="searchDone" class="ng-panel-empty small">没有找到相关歌曲，换个关键词试试。</div>
               <div v-else class="ng-search-hints">

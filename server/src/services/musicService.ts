@@ -17,13 +17,22 @@ const AUDIO_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 
 const SUMMARY_TTL_MS = 6 * 60 * 60 * 1000;
-const SEARCH_TTL_MS = 3 * 60 * 1000;
+const SEARCH_TTL_MS = 30 * 60 * 1000;
+/** 过期后仍可立即返回旧结果并在后台刷新（stale-while-revalidate），避免用户等待上游 */
+const SEARCH_STALE_MS = 6 * 60 * 60 * 1000;
 const LYRIC_TTL_MS = 6 * 60 * 60 * 1000;
 const MAX_SUMMARIES = 1500;
-const MAX_SEARCH_CACHE = 80;
+const MAX_SEARCH_CACHE = 400;
 const MAX_LYRIC_CACHE = 400;
 const SEARCH_FETCH_LIMIT = 100;
 const SEARCH_RESULT_LIMIT = 30;
+
+/** 首屏预热的常见搜索词（与前端 HOT_TERMS 对齐，另加一批高频歌手/歌名，冷启动后后台串行预热）。 */
+export const HOT_SEARCH_TERMS = [
+  '起风了', '海阔天空', '后来', '光年之外', '小美满', '孤勇者', '周深', '林俊杰',
+  '晴天', '稻香', '告白气球', '演员', '成都', '戒烟', '夜曲', '七里香',
+  '青花瓷', '兰亭序', '十年', '富士山下', '周杰伦', '陈奕迅', '邓紫棋', '五月天',
+];
 
 const PALETTES: SongPalette[] = [
   { bg: '#ffd9c0', accent: '#e07a4f', ink: '#5a2a18', soft: '#fff3ea' },
@@ -70,6 +79,7 @@ export interface ProxyUpstream {
 
 const summaries = new Map<string, { item: MusicSummary; ts: number }>();
 const searchCache = new Map<string, { ts: number; items: MusicSummary[] }>();
+const searchInFlight = new Map<string, Promise<MusicSummary[]>>();
 const lyricCache = new Map<string, { ts: number; lines: SongLyricLine[] }>();
 const playUrlCache = new Map<string, { url: string; expiresAt: number; durationMs: number; trial: boolean }>();
 const playUrlInFlight = new Map<string, Promise<{ url: string; expiresAt: number; durationMs: number; trial: boolean }>>();
@@ -328,14 +338,31 @@ export function getMusicAccountBrief(): NeteaseAccountBrief {
   return getNeteaseAccountBrief();
 }
 
-/** 搜索网易云音乐官方曲库（单源直查，带 3 分钟结果缓存）。 */
+/** 搜索网易云音乐官方曲库（单源直查，带 30 分钟结果缓存 + 并发去重 + 过期后台刷新）。 */
 export async function searchAllSongs(rawQuery: unknown): Promise<MusicSummary[]> {
   const query = String(rawQuery ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
   if (!query) throw new HttpError(400, '请输入歌名、歌手或专辑。');
   const cacheKey = query.toLowerCase();
   const cached = searchCache.get(cacheKey);
-  if (cached && Date.now() - cached.ts < SEARCH_TTL_MS) return cached.items;
-  try {
+  const now = Date.now();
+  if (cached && now - cached.ts < SEARCH_TTL_MS) return cached.items;
+  if (cached && now - cached.ts < SEARCH_STALE_MS) {
+    // 先返回旧结果，后台刷新（失败也保留旧结果）
+    void fetchSearchFresh(cacheKey, query).catch(() => {});
+    return cached.items;
+  }
+  return fetchSearchFresh(cacheKey, query).catch((error) => {
+    const stale = searchCache.get(cacheKey);
+    if (stale && Date.now() - stale.ts < SEARCH_STALE_MS) return stale.items;
+    throw toHttpError(error);
+  });
+}
+
+/** 同一关键词并发请求合并成一次上游调用。 */
+function fetchSearchFresh(cacheKey: string, query: string): Promise<MusicSummary[]> {
+  const pending = searchInFlight.get(cacheKey);
+  if (pending) return pending;
+  const task = (async (): Promise<MusicSummary[]> => {
     // 多取一些候选再本地重排（原唱 / 完整版优先，翻唱与片段靠后），避免官方默认排序把翻唱堆在最前面
     const { records } = await fetchOfficialSearch(query, SEARCH_FETCH_LIMIT, 0);
     const mapped: { record: OfficialSongRecord; item: MusicSummary }[] = [];
@@ -352,12 +379,40 @@ export async function searchAllSongs(rawQuery: unknown): Promise<MusicSummary[]>
     if (searchCache.size > MAX_SEARCH_CACHE) {
       for (const [key, entry] of searchCache) {
         if (searchCache.size <= MAX_SEARCH_CACHE) break;
-        if (Date.now() - entry.ts > SEARCH_TTL_MS || searchCache.size > MAX_SEARCH_CACHE) searchCache.delete(key);
+        if (Date.now() - entry.ts > SEARCH_STALE_MS || searchCache.size > MAX_SEARCH_CACHE) searchCache.delete(key);
       }
     }
     return items;
-  } catch (error) {
-    throw toHttpError(error);
+  })();
+  searchInFlight.set(cacheKey, task);
+  void task.finally(() => {
+    if (searchInFlight.get(cacheKey) === task) searchInFlight.delete(cacheKey);
+  }).catch(() => {});
+  return task;
+}
+
+let prewarmRunning = false;
+
+/**
+ * 后台预热常见搜索词（冷启动 / 每次间隔调用时只补过期或缺失的词）。
+ * 串行 + 间隔 100ms，避免触发上游频控；预热完成后这些词的搜索直接命中服务端缓存（毫秒级）。
+ */
+export async function prewarmSongSearch(): Promise<void> {
+  if (prewarmRunning) return;
+  prewarmRunning = true;
+  try {
+    for (const term of HOT_SEARCH_TERMS) {
+      const cached = searchCache.get(term.toLowerCase());
+      if (cached && Date.now() - cached.ts < SEARCH_TTL_MS - 60_000) continue;
+      try {
+        await searchAllSongs(term);
+      } catch {
+        /* 单个词失败不影响其余；等下一轮或用户搜索时再补 */
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  } finally {
+    prewarmRunning = false;
   }
 }
 

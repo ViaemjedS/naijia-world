@@ -6,6 +6,7 @@ import { cleanOldRooms, flushAllRooms, pingRoomStreams } from './services/roomSe
 import { pingSocialStreams } from './services/socialService.js';
 import { ensureDefaultAdmin } from './services/adminService.js';
 import { cleanStaleGuests } from './services/guestService.js';
+import { prewarmSongSearch } from './services/musicService.js';
 import { pruneRateLimits } from './lib/rateLimit.js';
 import { pruneAdminGuard } from './lib/adminGuard.js';
 
@@ -51,10 +52,21 @@ async function bootstrap(): Promise<void> {
   const guestTimer = setInterval(sweepGuests, 30 * 60_000);
   guestTimer.unref();
 
+  // 奶歌搜索预热：启动后后台串行预热常见搜索词，之后每 15 分钟补一次过期缓存
+  const warmSearch = (): void => {
+    prewarmSongSearch()
+      .then(() => console.log('[songs] 常见搜索词已预热'))
+      .catch((error) => console.warn('[songs] 预热搜索失败：', error));
+  };
+  setTimeout(warmSearch, 1500).unref();
+  const searchWarmTimer = setInterval(warmSearch, 15 * 60_000);
+  searchWarmTimer.unref();
+
   async function shutdown(signal: string): Promise<void> {
     console.log(`收到 ${signal}，正在关闭服务…`);
     clearInterval(timer);
     clearInterval(guestTimer);
+    clearInterval(searchWarmTimer);
     server.close(() => {
       void flushAllRooms()
         .catch((error) => console.warn('[rooms] 关闭前刷新房间失败：', error))

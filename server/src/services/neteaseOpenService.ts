@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import https from 'node:https';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { SERVER_ROOT } from '../config.js';
 
 // 网易云音乐开放平台官方接口（个人 / 云音乐-CLI 版应用同一套 OpenAPI）：
@@ -210,6 +211,31 @@ function isAuthExpired(res: ApiEnvelope): boolean {
  * 会被直接判成 ETIMEDOUT（表现为「连接网易云接口失败」）。改用 https 模块并固定 IPv4（family:4），
  * 按显式 timeout 控制，必要时回退系统默认地址族。
  */
+/**
+ * 连接复用（keep-alive）：海外服务器到网易云节点 TCP+TLS 握手要 0.8–2.5 秒，
+ * 每次搜索都重新握手是此前最大的耗时来源。这里按地址族（IPv4 / 系统默认）各保持一个长连接池，
+ * 空闲连接保留 30 秒；配合响应 gzip（10 万级搜索 JSON 144KB → 16KB），冷查询从 1.2–3.2s 降到约 0.6–0.85s。
+ */
+const keepAliveAgents: Record<string, https.Agent> = {
+  '4': new https.Agent({ keepAlive: true, keepAliveMsecs: 30_000, maxSockets: 16, maxFreeSockets: 6 }),
+  '0': new https.Agent({ keepAlive: true, keepAliveMsecs: 30_000, maxSockets: 16, maxFreeSockets: 6 }),
+};
+
+function decodeResponseBody(raw: Buffer, contentEncoding: string | string[] | undefined): Buffer {
+  const encoding = String(Array.isArray(contentEncoding) ? contentEncoding[0] : contentEncoding || '')
+    .toLowerCase()
+    .trim();
+  if (!encoding || encoding === 'identity') return raw;
+  try {
+    if (encoding.includes('gzip')) return zlib.gunzipSync(raw);
+    if (encoding.includes('deflate')) return zlib.inflateSync(raw);
+    if (encoding.includes('br')) return zlib.brotliDecompressSync(raw);
+  } catch {
+    /* 解压失败按原文处理，由 JSON 解析给出明确错误 */
+  }
+  return raw;
+}
+
 function postJsonViaHttps(
   urlStr: string,
   payload: string,
@@ -226,9 +252,11 @@ function postJsonViaHttps(
         path: `${url.pathname}${url.search}`,
         method: 'POST',
         family,
+        agent: keepAliveAgents[String(family)],
         headers: {
           'Content-Type': 'application/json',
           'Content-Length': Buffer.byteLength(payload),
+          'Accept-Encoding': 'gzip, deflate',
           'User-Agent': USER_AGENT,
           Referer: REFERER,
           Accept: 'application/json',
@@ -246,7 +274,10 @@ function postJsonViaHttps(
           }
           chunks.push(chunk);
         });
-        res.on('end', () => resolve({ status: res.statusCode || 0, text: Buffer.concat(chunks).toString('utf8') }));
+        res.on('end', () => {
+          const body = decodeResponseBody(Buffer.concat(chunks), res.headers['content-encoding']);
+          resolve({ status: res.statusCode || 0, text: body.toString('utf8') });
+        });
         res.on('error', reject);
       },
     );

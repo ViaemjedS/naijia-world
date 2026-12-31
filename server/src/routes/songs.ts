@@ -95,8 +95,10 @@ songsRouter.get('/stream/:songId', async (req, res) => {
         } catch {
           /* ignore */
         }
-      } catch {
+      } catch (error) {
         if (controller.signal.aborted) break;
+        const e = error as Error & { cause?: { code?: string } };
+        console.warn(`[songs] 代理音频上游失败（${songId} 第 ${attempt + 1} 次）: ${e?.cause?.code || ''} ${e?.message || ''}`);
       }
     }
     if (!upstream) {

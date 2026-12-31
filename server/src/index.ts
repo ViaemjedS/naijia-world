@@ -1,3 +1,4 @@
+import net from 'node:net';
 import { config } from './config.js';
 import { disconnectPrisma, prisma } from './prisma.js';
 import { createApp } from './app.js';
@@ -7,6 +8,12 @@ import { ensureDefaultAdmin } from './services/adminService.js';
 import { cleanStaleGuests } from './services/guestService.js';
 import { pruneRateLimits } from './lib/rateLimit.js';
 import { pruneAdminGuard } from './lib/adminGuard.js';
+
+// 海外服务器访问境内接口 / CDN 时 TCP 建连常需 300–400ms，超过 Node 全局 fetch（undici）默认 250ms 的
+// 单地址尝试超时，会偶发 ETIMEDOUT（对外表现为「连接失败」）。这里统一放宽到 3 秒。
+if (typeof net.setDefaultAutoSelectFamilyAttemptTimeout === 'function') {
+  net.setDefaultAutoSelectFamilyAttemptTimeout(3000);
+}
 
 async function bootstrap(): Promise<void> {
   await prisma.$connect();

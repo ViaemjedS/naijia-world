@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import https from 'node:https';
 import path from 'node:path';
 import { SERVER_ROOT } from '../config.js';
 
@@ -202,6 +203,62 @@ function isAuthExpired(res: ApiEnvelope): boolean {
   return code === 1406 || code === 1407 || code === 1408;
 }
 
+/**
+ * 用 node:https 发 POST JSON（而不是全局 fetch/undici）：
+ * undici 默认开启 Happy Eyeballs，单地址尝试超时只有 250ms；海外服务器到网易云节点 TCP 建连常需 300–400ms，
+ * 会被直接判成 ETIMEDOUT（表现为「连接网易云接口失败」）。改用 https 模块并固定 IPv4（family:4），
+ * 按显式 timeout 控制，必要时回退系统默认地址族。
+ */
+function postJsonViaHttps(
+  urlStr: string,
+  payload: string,
+  timeoutMs: number,
+  family: 4 | 0,
+): Promise<{ status: number; text: string }> {
+  return new Promise((resolve, reject) => {
+    const url = new URL(urlStr);
+    const req = https.request(
+      {
+        protocol: url.protocol,
+        hostname: url.hostname,
+        port: url.port || 443,
+        path: `${url.pathname}${url.search}`,
+        method: 'POST',
+        family,
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(payload),
+          'User-Agent': USER_AGENT,
+          Referer: REFERER,
+          Accept: 'application/json',
+        },
+        timeout: timeoutMs,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        let total = 0;
+        res.on('data', (chunk: Buffer) => {
+          total += chunk.length;
+          if (total > 4 * 1024 * 1024) {
+            req.destroy(new Error('response too large'));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on('end', () => resolve({ status: res.statusCode || 0, text: Buffer.concat(chunks).toString('utf8') }));
+        res.on('error', reject);
+      },
+    );
+    req.on('timeout', () => {
+      const err = new Error(`request timeout after ${timeoutMs}ms`) as NodeJS.ErrnoException;
+      err.code = 'ETIMEDOUT';
+      req.destroy(err);
+    });
+    req.on('error', reject);
+    req.end(payload);
+  });
+}
+
 async function postOpenApi<T>(
   apiPath: string,
   bizContent: unknown,
@@ -210,25 +267,28 @@ async function postOpenApi<T>(
 ): Promise<ApiEnvelope<T>> {
   const creds = getCredentials();
   const body = buildSignedBody(creds, bizContent, accessToken);
-  let response: Response;
+  const url = `${API_HOST}${apiPath}`;
+  let result: { status: number; text: string };
   try {
-    response = await fetch(`${API_HOST}${apiPath}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'User-Agent': USER_AGENT,
-        Referer: REFERER,
-        Accept: 'application/json',
-      },
-      body,
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch {
-    throw new NeteaseOpenError('network', 0, null, friendlyError('network', 0, ''));
+    result = await postJsonViaHttps(url, body, timeoutMs, 4);
+  } catch (error) {
+    const err = error as NodeJS.ErrnoException;
+    // 仅当本机没有可用 IPv4 路由时退回系统默认（可能走 IPv6）
+    if (err?.code === 'ENETUNREACH' || err?.code === 'EHOSTUNREACH' || err?.code === 'EAI_AGAIN') {
+      result = await postJsonViaHttps(url, body, timeoutMs, 0).catch((retryError: unknown) => {
+        const e = retryError as NodeJS.ErrnoException;
+        console.warn(`[netease] ${apiPath} 请求失败: ${e?.code || ''} ${e?.message || ''}`);
+        throw new NeteaseOpenError('network', 0, null, friendlyError('network', 0, ''));
+      });
+    } else {
+      console.warn(`[netease] ${apiPath} 请求失败: ${err?.code || ''} ${err?.message || ''}`);
+      throw new NeteaseOpenError('network', 0, null, friendlyError('network', 0, ''));
+    }
   }
+  const response = { ok: result.status >= 200 && result.status < 300, status: result.status };
   let json: ApiEnvelope<T>;
   try {
-    json = (await response.json()) as ApiEnvelope<T>;
+    json = JSON.parse(result.text) as ApiEnvelope<T>;
   } catch {
     throw new NeteaseOpenError('upstream', response.status, null, `网易云接口返回异常（HTTP ${response.status}）。`);
   }

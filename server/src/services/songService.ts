@@ -8,8 +8,8 @@ import {
   buildMusicTrack,
   ensureMusicPlayable,
   fetchMusicLyrics,
+  getMusicAccountBrief,
   getRememberedMusicSummary,
-  importClientSummaries,
   isExternalSongId,
   resolveMusicAudio,
   searchAllSongs,
@@ -30,7 +30,7 @@ const IDLE_ROOM_TTL_MS = 6 * 60 * 60 * 1000;
 const API_PRESENCE_WINDOW_MS = 10 * 1000;
 
 const SONG_BY_ID = new Map<string, SongDef>(SONG_CATALOG.map((song) => [song.id, song]));
-/** 外部（网易云 / QQ 音乐 / 酷狗 / 酷我）曲目注册表：仅在内存中保留，最多 MAX_EXTERNAL_TRACKS 首，优先淘汰未被房间引用的旧曲目。 */
+/** 外部（网易云音乐开放平台）曲目注册表：仅在内存中保留，最多 MAX_EXTERNAL_TRACKS 首，优先淘汰未被房间引用的旧曲目。 */
 const externalTracks = new Map<string, SongDef>();
 const MAX_EXTERNAL_TRACKS = 400;
 
@@ -618,10 +618,10 @@ async function resolveTrackForQueue(songId: string): Promise<SongDef> {
   const summary = getRememberedMusicSummary(songId);
   if (!summary) throw conflict('搜索结果已过期，请重新搜索这首歌。');
   const [playable, lyrics] = await Promise.all([
-    ensureMusicPlayable(songId).catch(() => false),
+    ensureMusicPlayable(songId).catch(() => ({ ok: false, message: '' })),
     fetchMusicLyrics(summary).catch(() => []),
   ]);
-  if (!playable) throw conflict('这首歌暂时找不到可播放的完整音源，换一首试试。');
+  if (!playable.ok) throw conflict(playable.message || '这首歌暂时无法播放，换一首试试。');
   const track = buildMusicTrack(summary, lyrics);
   rememberExternalTrack(track);
   return track;
@@ -874,9 +874,9 @@ export async function searchSongs(rawQuery: unknown) {
   return { results: await searchAllSongs(rawQuery) };
 }
 
-/** 浏览器端 QQ JSONP 搜索回传的曲目：登记进内存摘要并返回规范化后的搜索结果。 */
-export function importSongSummaries(rawList: unknown) {
-  return { results: importClientSummaries(rawList) };
+/** 网易云开放平台账号状态（是否配置凭证、是否扫码登录/VIP）。 */
+export function getSongAccount() {
+  return getMusicAccountBrief();
 }
 
 export async function getSongTrack(rawSongId: unknown): Promise<SongDef> {
@@ -902,14 +902,14 @@ export function getStreamTarget(rawSongId: unknown): { songId: string } {
   return { songId: id };
 }
 
-/** 返回客户端可用的播放地址候选解析结果（直连各平台 CDN；无可用直连时返回 null 由前端切代理）。 */
-export async function resolveSongAudio(rawSongId: unknown, opts: { exclude?: string[]; force?: boolean } = {}) {
+/** 返回客户端可用的播放地址解析结果（网易云官方播放地址直连；失败时由前端切服务端代理或提示原因）。 */
+export async function resolveSongAudio(rawSongId: unknown, opts: { force?: boolean } = {}) {
   const id = String(rawSongId ?? '');
   const builtin = SONG_BY_ID.get(id);
   if (builtin) return { url: builtin.audioUrl, kind: 'builtin' as const, source: 'builtin', songId: id };
   if (!isExternalSongId(id)) throw notFound('歌曲不存在。');
   if (!externalTracks.has(id) && !getRememberedMusicSummary(id)) throw notFound('歌曲信息已过期，请重新搜索。');
-  return resolveMusicAudio(id, { excludeSources: opts.exclude, force: opts.force });
+  return resolveMusicAudio(id, { force: opts.force });
 }
 
 // ---------- 周期清理 ----------

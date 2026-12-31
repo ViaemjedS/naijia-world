@@ -453,7 +453,7 @@ function encodeMp3(mix) {
 
 function buildCatalog(songs) {
   const header = `// 此文件由 scripts/generate-naige-songs.mjs 自动生成，请不要手动修改。\n// 重新生成：npm run songs:build\n\n`;
-  const types = `export interface SongLyricLine {\n  t: number;\n  text: string;\n}\n\nexport interface SongPalette {\n  bg: string;\n  accent: string;\n  ink: string;\n  soft: string;\n}\n\nexport type SongSource = 'builtin' | 'netease' | 'qq' | 'kugou' | 'kuwo';\n\nexport interface SongDef {\n  id: string;\n  source: SongSource;\n  title: string;\n  artist: string;\n  album: string;\n  tags: string[];\n  icon: string;\n  palette: SongPalette;\n  bpm: number;\n  durationMs: number;\n  audioUrl: string;\n  coverUrl: string;\n  lyrics: SongLyricLine[];\n}\n\n`;
+  const types = `export interface SongLyricLine {\n  t: number;\n  text: string;\n  tr?: string;\n}\n\nexport interface SongPalette {\n  bg: string;\n  accent: string;\n  ink: string;\n  soft: string;\n}\n\nexport type SongSource = 'builtin' | 'netease';\n\nexport interface SongDef {\n  id: string;\n  source: SongSource;\n  title: string;\n  artist: string;\n  album: string;\n  tags: string[];\n  icon: string;\n  palette: SongPalette;\n  bpm: number;\n  durationMs: number;\n  audioUrl: string;\n  coverUrl: string;\n  lyrics: SongLyricLine[];\n}\n\n`;
   const list = songs.map((song) => ({
     id: song.id,
     source: 'builtin',

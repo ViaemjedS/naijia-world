@@ -1344,6 +1344,24 @@
   transform: scale(1.08);
 }
 
+.ng-lyric-text {
+  display: block;
+}
+
+.ng-lyric-tr {
+  display: block;
+  margin-top: 3px;
+  font-size: 0.76em;
+  font-weight: 500;
+  line-height: 1.45;
+  color: rgba(58, 45, 37, 0.42);
+  transition: color 0.3s ease;
+}
+
+.ng-lyric-line.active .ng-lyric-tr {
+  color: rgba(58, 45, 37, 0.64);
+}
+
 .ng-lyrics-tail {
   height: 44%;
   flex: none;

@@ -4,6 +4,7 @@
 export interface SongLyricLine {
   t: number;
   text: string;
+  tr?: string;
 }
 
 export interface SongPalette {
@@ -13,7 +14,7 @@ export interface SongPalette {
   soft: string;
 }
 
-export type SongSource = 'builtin' | 'netease' | 'qq' | 'kugou' | 'kuwo';
+export type SongSource = 'builtin' | 'netease';
 
 export interface SongDef {
   id: string;

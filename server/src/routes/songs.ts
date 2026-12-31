@@ -29,10 +29,9 @@ songsRouter.get('/search', async (req, res) => {
   res.json(await songs.searchSongs(query));
 });
 
-/** 浏览器端通过 QQ 音乐 JSONP 搜索后回传登记曲目（服务端机房被 QQ 限流时仍能正常点歌） */
-songsRouter.post('/summaries', (req, res) => {
-  if (tooManyAttempts(req, 'song-summaries', 120, 5 * 60 * 1000)) throw tooMany('请求太频繁了，请稍后再试。');
-  res.json(songs.importSongSummaries(req.body?.items));
+/** 网易云音乐开放平台账号状态（登录昵称 / VIP 是否生效），用于房间内提示可播范围。 */
+songsRouter.get('/account', (_req, res) => {
+  res.json({ account: songs.getSongAccount() });
 });
 
 songsRouter.get('/track/:songId', async (req, res) => {
@@ -59,15 +58,11 @@ songsRouter.get('/events', (req, res) => {
   songs.subscribeSongUser(req.user!.id, res);
 });
 
-/** 解析当前曲目的可播放直连地址（网易云外链 / QQ、酷狗、酷我 CDN），失败时返回 url:null 由前端切服务端代理。 */
+/** 解析当前曲目的官方播放直连地址（网易云音乐开放平台），失败时抛错并带中文原因，由前端提示或切服务端代理。 */
 songsRouter.get('/audio/:songId', async (req, res) => {
   const songId = String(req.params.songId || '');
-  const exclude = String(req.query.exclude || '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
   const force = req.query.force === '1';
-  const result = await songs.resolveSongAudio(songId, { exclude, force });
+  const result = await songs.resolveSongAudio(songId, { force });
   res.json({
     url: result?.url || null,
     kind: result?.kind || null,
@@ -77,7 +72,7 @@ songsRouter.get('/audio/:songId', async (req, res) => {
   });
 });
 
-/** 外部音源代理：Range 透传 + 链接过期/失败时自动重新解析并尝试备选音源，不落盘、不暴露源地址。 */
+/** 外部音源代理：Range 透传，链接过期/失败时自动重新解析，不落盘、不暴露源地址。 */
 songsRouter.get('/stream/:songId', async (req, res) => {
   const { songId } = songs.getStreamTarget(req.params.songId);
   const range = typeof req.headers.range === 'string' ? req.headers.range : '';

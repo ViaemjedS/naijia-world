@@ -256,7 +256,7 @@ write_nginx_conf
 
 # ---------- 8. 检查服务 ----------
 sleep 2
-if ! curl -fsS -m 5 http://127.0.0.1/api/health; then
+if ! curl -fsS -m 5 http://127.0.0.1:4173/api/health; then
   echo
   echo "服务未能在预期时间内响应，最近日志：" >&2
   journalctl -u naijia-world -n 30 --no-pager >&2 || true

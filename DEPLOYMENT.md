@@ -81,13 +81,15 @@ ssh root@你的服务器IP
 git clone --depth 1 https://github.com/ViaemjedS/naijia-world.git /opt/naijia-world
 bash /opt/naijia-world/scripts/deploy-server.sh
 # 如需自动申请 HTTPS（先把域名 A 记录指向服务器 IP，并在控制台防火墙放行 80/443）：
-# DOMAIN=game.milkhome.site EMAIL=你的邮箱 bash /opt/naijia-world/scripts/deploy-server.sh
+# DOMAIN=naijia.bond ALT_DOMAINS="www.naijia.bond" EMAIL=你的邮箱 bash /opt/naijia-world/scripts/deploy-server.sh
+# 证书申请成功后脚本会把 Nginx 写成 80 跳转 HTTPS + 443 反向代理；之后重跑同一命令（或只带 DOMAIN）会保留 HTTPS 配置。
 ```
 
 脚本会做这些事：内存不足 2G 时加 2G swap 并给 MySQL 减负 → 安装 Node 22、MySQL 8、Nginx → 拉取 `main` 分支到 `/opt/naijia-world` → 首次运行自动建库 `naijia_world`/用户 `naijia`，生成随机数据库密码与 `SESSION_SECRET` 写入 `server/.env`（`chmod 600`，不回显）→ `npm ci`、`prisma generate`、`npm run build`、`prisma db push` → 写 systemd 服务 `naijia-world.service`（`ExecStartPre` 自动同步表结构，异常自动重启）→ Nginx 反代 `127.0.0.1:4173`（SSE 路径关闭缓冲）→ 健康检查 `/api/health`。重复运行脚本即更新代码（保留 `server/.env` 与数据库）。
 
 部署后：
-- 访问 `http://服务器IP`（或绑定的域名）即登录页；`/admin` 管理后台。首次管理员仍按 `ADMIN_USERNAME/ADMIN_PASSWORD` 或源码内置哈希初始化；忘记密码在服务器执行 `cd /opt/naijia-world && npm run admin -- reset-password`。
+- 访问 `http://服务器IP`（或配置好的 `https://域名`）即登录页；`/admin` 管理后台。首次管理员仍按 `ADMIN_USERNAME/ADMIN_PASSWORD` 或源码内置哈希初始化；忘记密码在服务器执行 `cd /opt/naijia-world && npm run admin -- reset-password`。
+- HTTPS 证书由 Let's Encrypt（certbot）签发，保存在 `/etc/letsencrypt/live/<域名>/`，`certbot.timer` 每天自动检查续期（`certbot renew --dry-run` 可演练）；续期后执行 `systemctl reload nginx` 生效（certbot 的 nginx 插件部署时会自动 reload）。
 - 控制台**防火墙**要放行入方向 TCP 22、80、443（不要放行 3306）。
 - 常用运维：`systemctl status naijia-world`、`journalctl -u naijia-world -f`、`systemctl restart naijia-world`。
 - 手动步骤等价于：装 Node 22 + MySQL 8、建库、写 `server/.env`（`DATABASE_URL`、`SESSION_SECRET`、`HOST=127.0.0.1`、`PORT=4173`，以及奶歌在线曲库需要的 `NETEASE_APP_ID`、`NETEASE_APP_SECRET`、`NETEASE_PRIVATE_KEY`）、`npm ci && npm run build && npm run db:push`、systemd/pm2 守护 `npm start`、Nginx 反代（SSE 关缓冲）并 certbot 申请证书。

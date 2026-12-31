@@ -3,7 +3,9 @@
 # 用法（root 或 sudo）：
 #   bash scripts/deploy-server.sh
 # 可选环境变量：
-#   DOMAIN=game.milkhome.site EMAIL=you@example.com bash scripts/deploy-server.sh
+#   DOMAIN=naijia.bond EMAIL=you@example.com bash scripts/deploy-server.sh
+#   DOMAIN=naijia.bond ALT_DOMAINS="www.naijia.bond" EMAIL=you@example.com bash scripts/deploy-server.sh
+#   已有证书时重跑脚本会直接保留 HTTPS 配置，不会退回纯 HTTP；证书自动续期由 certbot.timer 负责。
 # 说明：安装 Node 22、MySQL 8、Nginx；首次运行自动建库建账号并生成 server/.env（随机密码，不回显）；
 #       部署目录默认 /opt/naijia-world，服务由 systemd 守护（naijia-world.service），内部监听 127.0.0.1:4173。
 set -euo pipefail
@@ -15,6 +17,7 @@ APP_USER="${APP_USER:-naijia}"
 DB_NAME="${DB_NAME:-naijia_world}"
 DB_USER="${DB_USER:-naijia}"
 DOMAIN="${DOMAIN:-}"
+ALT_DOMAINS="${ALT_DOMAINS:-}"
 EMAIL="${EMAIL:-}"
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -138,13 +141,46 @@ systemctl daemon-reload
 systemctl enable naijia-world >/dev/null
 systemctl restart naijia-world
 
-# ---------- 7. Nginx 反向代理（含 SSE 不缓冲） ----------
-log "配置 Nginx 反向代理（127.0.0.1:4173）"
-cat > /etc/nginx/sites-available/naijia-world <<EOF
+# ---------- 7. Nginx 反向代理（含 SSE 不缓冲；已有证书时直接写 HTTPS，重跑不丢配置） ----------
+if [ -n "${DOMAIN}" ]; then
+  SERVER_NAMES="${DOMAIN}${ALT_DOMAINS:+ ${ALT_DOMAINS}}"
+  CERT_DIR="/etc/letsencrypt/live/${DOMAIN}"
+else
+  SERVER_NAMES="_"
+  CERT_DIR=""
+fi
+
+write_nginx_conf() {
+  local ssl_block=""
+  if [ -n "${CERT_DIR}" ] && [ -f "${CERT_DIR}/fullchain.pem" ]; then
+    ssl_block="    ssl_certificate ${CERT_DIR}/fullchain.pem;
+    ssl_certificate_key ${CERT_DIR}/privkey.pem;"
+    if [ -f /etc/letsencrypt/options-ssl-nginx.conf ]; then
+      ssl_block="${ssl_block}
+    include /etc/letsencrypt/options-ssl-nginx.conf;"
+    fi
+    if [ -f /etc/letsencrypt/ssl-dhparams.pem ]; then
+      ssl_block="${ssl_block}
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;"
+    fi
+  fi
+
+  if [ -n "${ssl_block}" ]; then
+    log "写入 Nginx 配置（80 跳转 HTTPS + 443 反向代理）"
+    cat > /etc/nginx/sites-available/naijia-world <<EOF
 server {
     listen 80;
     listen [::]:80;
-    server_name ${DOMAIN:-_};
+    server_name ${SERVER_NAMES};
+    return 301 https://\$host\$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name ${SERVER_NAMES};
+
+${ssl_block}
 
     client_max_body_size 8m;
 
@@ -173,10 +209,50 @@ server {
     }
 }
 EOF
-rm -f /etc/nginx/sites-enabled/default
-ln -sf /etc/nginx/sites-available/naijia-world /etc/nginx/sites-enabled/naijia-world
-nginx -t
-systemctl reload nginx
+  else
+    log "写入 Nginx 配置（HTTP，尚未申请证书）"
+    cat > /etc/nginx/sites-available/naijia-world <<EOF
+server {
+    listen 80;
+    listen [::]:80;
+    server_name ${SERVER_NAMES};
+
+    client_max_body_size 8m;
+
+    location / {
+        proxy_pass http://127.0.0.1:4173;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_read_timeout 60s;
+    }
+
+    # SSE 长连接（房间实时状态、聊天推送、奶歌事件）：关闭缓冲与缓存
+    location ~ ^/api/(social/events|rooms/[^/]+/events|songs/events) {
+        proxy_pass http://127.0.0.1:4173;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_buffering off;
+        proxy_cache off;
+        gzip off;
+        proxy_read_timeout 3600s;
+    }
+}
+EOF
+  fi
+
+  rm -f /etc/nginx/sites-enabled/default
+  ln -sf /etc/nginx/sites-available/naijia-world /etc/nginx/sites-enabled/naijia-world
+  nginx -t
+  systemctl reload nginx
+}
+
+write_nginx_conf
 
 # ---------- 8. 检查服务 ----------
 sleep 2
@@ -188,19 +264,33 @@ if ! curl -fsS -m 5 http://127.0.0.1/api/health; then
 fi
 echo
 
-# ---------- 9. 可选 HTTPS ----------
-if [ -n "${DOMAIN}" ] && [ -n "${EMAIL}" ]; then
-  log "申请 HTTPS 证书（${DOMAIN}）"
-  apt-get install -y certbot python3-certbot-nginx
-  certbot --nginx -d "${DOMAIN}" --non-interactive --agree-tos -m "${EMAIL}" --redirect \
-    || echo "证书申请失败：请确认域名已解析到本机公网 IP、控制台防火墙已放行 80/443 后再执行：certbot --nginx -d ${DOMAIN}"
+# ---------- 9. 可选 HTTPS（仅在没有证书时申请；已有证书时重跑脚本会保留 HTTPS） ----------
+if [ -n "${DOMAIN}" ] && [ ! -f "${CERT_DIR}/fullchain.pem" ]; then
+  if [ -n "${EMAIL}" ]; then
+    log "申请 HTTPS 证书（${SERVER_NAMES}）"
+    apt-get install -y certbot python3-certbot-nginx
+    CERTBOT_ARGS=()
+    for d in ${SERVER_NAMES}; do
+      CERTBOT_ARGS+=(-d "${d}")
+    done
+    if certbot --nginx "${CERTBOT_ARGS[@]}" --non-interactive --agree-tos -m "${EMAIL}" --redirect; then
+      # 证书就绪后按统一模板重写 Nginx 配置（80 跳 443 + SSE 反代），保证与手工配置一致
+      write_nginx_conf
+    else
+      echo "证书申请失败：请确认域名已解析到本机公网 IP、控制台防火墙已放行 80/443 后再执行：certbot --nginx -d ${DOMAIN} --redirect"
+    fi
+  else
+    echo "未提供 EMAIL，跳过证书申请；可运行：certbot --nginx -d ${SERVER_NAMES} --redirect"
+  fi
 fi
 
 PUBLIC_IP="$(curl -fsS -m 5 https://api.ipify.org 2>/dev/null || echo '<服务器公网IP>')"
 echo
 echo "================ 部署完成 ================"
-if [ -n "${DOMAIN}" ]; then
-  echo "访问地址：http://${DOMAIN}（成功申请证书后会自动跳转 https://${DOMAIN}）"
+if [ -n "${DOMAIN}" ] && [ -n "${CERT_DIR}" ] && [ -f "${CERT_DIR}/fullchain.pem" ]; then
+  echo "访问地址：https://${DOMAIN}（HTTP 自动跳转 HTTPS）"
+elif [ -n "${DOMAIN}" ]; then
+  echo "访问地址：http://${DOMAIN}（尚未配置 HTTPS，提供 DOMAIN 与 EMAIL 重跑脚本可自动申请证书）"
 else
   echo "访问地址：http://${PUBLIC_IP}"
 fi
@@ -209,5 +299,5 @@ echo "服务状态：systemctl status naijia-world"
 echo "查看日志：journalctl -u naijia-world -f"
 echo "注意：阿里云控制台「防火墙」需放行入方向 TCP 80、443（SSH 22）"
 echo "域名解析：把域名的 A 记录指向 ${PUBLIC_IP}，再运行："
-echo "  certbot --nginx -d 你的域名 --redirect"
+echo "  DOMAIN=你的域名 ALT_DOMAINS=\"www.你的域名\" EMAIL=你的邮箱 bash scripts/deploy-server.sh"
 echo "=========================================="

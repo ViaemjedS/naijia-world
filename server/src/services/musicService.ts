@@ -69,6 +69,8 @@ const MAX_SUMMARIES = 2500;
 const MAX_SEARCH_CACHE = 200;
 const MAX_STREAM_CACHE = 1200;
 const PER_PROVIDER_LIMIT = 8;
+// QQ 音乐一次多取一些：同一首歌常有 VIP 版与免费完整版并存，取 20 条才能直接在列表里找到可播原唱
+const QQ_SEARCH_LIMIT = 20;
 const MAX_RESULTS = 30;
 
 const PALETTES: SongPalette[] = [
@@ -83,8 +85,11 @@ const PICK_ICONS = ['music', 'mic', 'radio', 'planet', 'moon', 'cloud'];
 
 const summaries = new Map<string, { item: MusicSummary; ts: number }>();
 const searchCache = new Map<string, { ts: number; items: MusicSummary[]; all: MusicSummary[] }>();
+const providerCache = new Map<string, { ts: number; items: MusicSummary[] }>();
 const streamCache = new Map<string, { url: string; expiresAt: number; source: ExternalSource }>();
 const dynamicInFlight = new Map<string, Promise<void>>();
+const PROVIDER_CACHE_TTL_MS = 3 * 60 * 1000;
+const MAX_PROVIDER_CACHE = 300;
 
 // ---------- 通用工具 ----------
 function stableHash(text: string): number {
@@ -261,44 +266,101 @@ async function searchNeteaseProvider(query: string): Promise<MusicSummary[]> {
   return out;
 }
 
-async function searchQqProvider(query: string): Promise<MusicSummary[]> {
-  const data = {
-    comm: { ct: 11, cv: 1003006, v: 1003006, os: 'android', uin: 0 },
-    req: {
-      module: 'music.search.SearchCgiService',
-      method: 'DoSearchForQQMusicMobile',
-      param: { search_type: 0, query, num_per_page: PER_PROVIDER_LIMIT, page_num: 1, grp: 1 },
-    },
-  };
+/** QQ 搜索兜底：smartbox 联想接口（字段较少、不含付费标记，但不能播放的由浏览器端 vkey 再判定）。 */
+async function searchQqSmartbox(query: string): Promise<MusicSummary[]> {
   const json = await fetchJson<any>(
-    `https://u.y.qq.com/cgi-bin/musicu.fcg?format=json&data=${encodeURIComponent(JSON.stringify(data))}`,
-    { referer: PROVIDERS.qq.referer, timeoutMs: 5200 },
+    `https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?key=${encodeURIComponent(query)}&format=json&inCharset=utf8&outCharset=utf-8&notice=0&platform=yqq.json&needNewCode=0`,
+    { referer: PROVIDERS.qq.referer, timeoutMs: 2800 },
   );
-  if (Number(json?.req?.code ?? 0) !== 0) throw new Error('qq search failed');
-  const rawMap = json?.req?.data?.body?.item_song;
-  const rawList: any[] = Array.isArray(rawMap) ? rawMap : rawMap && typeof rawMap === 'object' ? Object.values(rawMap) : [];
+  const rawList: any[] = Array.isArray(json?.data?.song?.itemlist) ? json.data.song.itemlist : [];
   const out: MusicSummary[] = [];
-  for (const raw of rawList) {
+  for (const raw of rawList.slice(0, PER_PROVIDER_LIMIT)) {
     if (!raw || typeof raw !== 'object') continue;
     const mid = String(raw.mid || '');
     if (!/^[0-9A-Za-z]{8,24}$/.test(mid)) continue;
-    const singers = Array.isArray(raw.singer) ? raw.singer : [];
-    const artist = singers
-      .map((s: any) => cleanText(s?.name, 40))
-      .filter(Boolean)
-      .join(' / ')
-      .slice(0, 80);
-    const albumObj = (raw.album || {}) as { name?: unknown; mid?: unknown };
-    const albumMid = /^[0-9A-Za-z]+$/.test(String(albumObj.mid || '')) ? String(albumObj.mid) : '';
-    const coverUrl = albumMid ? `https://y.gtimg.cn/music/photo_new/T002R300x300M000${albumMid}.jpg` : '';
-    const play = raw.pay || {};
     const item = buildSummary('qq', mid, {
-      title: cleanText(raw.name || raw.title, 80),
-      artist: artist || '未知歌手',
-      album: cleanText(albumObj.name, 80),
-      durationMs: Number(raw.interval || 0) * 1000,
-      coverUrl,
-      playable: Number(play.pay_play ?? 0) === 0,
+      title: cleanText(raw.name, 80),
+      artist: cleanText(raw.singer, 80) || '未知歌手',
+      album: '',
+      durationMs: 240000,
+      coverUrl: '',
+      // smartbox 不返回付费信息：统一标不可点播占位，浏览器端 QQ 搜索回传的条目会覆盖它
+      playable: false,
+    });
+    if (item) out.push(item);
+  }
+  return out;
+}
+
+async function searchQqProvider(query: string): Promise<MusicSummary[]> {
+  try {
+    const data = {
+      comm: { ct: 11, cv: 1003006, v: 1003006, os: 'android', uin: 0 },
+      req: {
+        module: 'music.search.SearchCgiService',
+        method: 'DoSearchForQQMusicMobile',
+        param: { search_type: 0, query, num_per_page: QQ_SEARCH_LIMIT, page_num: 1, grp: 1 },
+      },
+    };
+    const json = await fetchJson<any>(
+      `https://u.y.qq.com/cgi-bin/musicu.fcg?format=json&data=${encodeURIComponent(JSON.stringify(data))}`,
+      { referer: PROVIDERS.qq.referer, timeoutMs: 2800 },
+    );
+    const rawMap = json?.req?.data?.body?.item_song;
+    const rawList: any[] = Array.isArray(rawMap) ? rawMap : rawMap && typeof rawMap === 'object' ? Object.values(rawMap) : [];
+    if (Number(json?.req?.code ?? 0) === 0 && rawList.length) {
+      const out: MusicSummary[] = [];
+      for (const raw of rawList) {
+        if (!raw || typeof raw !== 'object') continue;
+        const mid = String(raw.mid || '');
+        if (!/^[0-9A-Za-z]{8,24}$/.test(mid)) continue;
+        const singers = Array.isArray(raw.singer) ? raw.singer : [];
+        const artist = singers
+          .map((s: any) => cleanText(s?.name, 40))
+          .filter(Boolean)
+          .join(' / ')
+          .slice(0, 80);
+        const albumObj = (raw.album || {}) as { name?: unknown; mid?: unknown };
+        const albumMid = /^[0-9A-Za-z]+$/.test(String(albumObj.mid || '')) ? String(albumObj.mid) : '';
+        const coverUrl = albumMid ? `https://y.gtimg.cn/music/photo_new/T002R300x300M000${albumMid}.jpg` : '';
+        const play = raw.pay || {};
+        const item = buildSummary('qq', mid, {
+          title: cleanText(raw.name || raw.title, 80),
+          artist: artist || '未知歌手',
+          album: cleanText(albumObj.name, 80),
+          durationMs: Number(raw.interval || 0) * 1000,
+          coverUrl,
+          playable: Number(play.pay_play ?? 0) === 0,
+        });
+        if (item) out.push(item);
+      }
+      if (out.length) return out;
+    }
+  } catch {
+    /* 主接口在部分机房 IP / 高频请求下会返回 2001，走 smartbox 兜底 */
+  }
+  return searchQqSmartbox(query);
+}
+
+/** 酷狗搜索兜底：mobiles 接口（song_search_v2 偶尔返回空列表）。 */
+async function searchKugouMobiles(query: string): Promise<MusicSummary[]> {
+  const json = await fetchJson<any>(
+    `https://mobiles.kugou.com/api/v3/search/song?format=json&keyword=${encodeURIComponent(query)}&page=1&pagesize=${PER_PROVIDER_LIMIT}&showtype=1`,
+    { referer: PROVIDERS.kugou.referer, timeoutMs: 2800 },
+  );
+  const rawList: any[] = Array.isArray(json?.data?.info) ? json.data.info : [];
+  const out: MusicSummary[] = [];
+  for (const raw of rawList) {
+    if (!raw || typeof raw !== 'object') continue;
+    const hash = String(raw.hash || raw.FileHash || '').trim();
+    if (!/^[0-9A-Fa-f]{32}$/.test(hash)) continue;
+    const item = buildSummary('kugou', hash.toUpperCase(), {
+      title: cleanText(raw.songname || raw.filename || raw.songname_original, 80),
+      artist: cleanText(raw.singername, 80) || '未知歌手',
+      album: cleanText(raw.album_name, 80),
+      durationMs: Number(raw.duration || 0) * 1000,
+      coverUrl: '',
+      playable: Number(raw.pay_type ?? 0) === 0,
     });
     if (item) out.push(item);
   }
@@ -306,33 +368,40 @@ async function searchQqProvider(query: string): Promise<MusicSummary[]> {
 }
 
 async function searchKugouProvider(query: string): Promise<MusicSummary[]> {
-  const json = await fetchJson<any>(
-    `https://songsearch.kugou.com/song_search_v2?keyword=${encodeURIComponent(query)}&page=1&pagesize=${PER_PROVIDER_LIMIT}&platform=WebFilter&userid=-1&clientver=2000&iscorrection=1&privilege_filter=0`,
-    { referer: PROVIDERS.kugou.referer, timeoutMs: 5200 },
-  );
-  const rawList: any[] = Array.isArray(json?.data?.lists) ? json.data.lists : [];
-  const out: MusicSummary[] = [];
-  for (const raw of rawList) {
-    if (!raw || typeof raw !== 'object') continue;
-    const hash = String(raw.FileHash || '').trim();
-    if (!/^[0-9A-Fa-f]{32}$/.test(hash)) continue;
-    const item = buildSummary('kugou', hash.toUpperCase(), {
-      title: cleanText(raw.SongName || raw.OriSongName || raw.FileName, 80),
-      artist: cleanText(raw.SingerName, 80) || '未知歌手',
-      album: cleanText(raw.AlbumName, 80),
-      durationMs: Number(raw.Duration || 0) * 1000,
-      coverUrl: '',
-      playable: Number(raw.PayType ?? 0) === 0,
-    });
-    if (item) out.push(item);
+  try {
+    const json = await fetchJson<any>(
+      `https://songsearch.kugou.com/song_search_v2?keyword=${encodeURIComponent(query)}&page=1&pagesize=${PER_PROVIDER_LIMIT}&platform=WebFilter&userid=-1&clientver=2000&iscorrection=1&privilege_filter=0`,
+      { referer: PROVIDERS.kugou.referer, timeoutMs: 2300 },
+    );
+    const rawList: any[] = Array.isArray(json?.data?.lists) ? json.data.lists : [];
+    if (rawList.length) {
+      const out: MusicSummary[] = [];
+      for (const raw of rawList) {
+        if (!raw || typeof raw !== 'object') continue;
+        const hash = String(raw.FileHash || '').trim();
+        if (!/^[0-9A-Fa-f]{32}$/.test(hash)) continue;
+        const item = buildSummary('kugou', hash.toUpperCase(), {
+          title: cleanText(raw.SongName || raw.OriSongName || raw.FileName, 80),
+          artist: cleanText(raw.SingerName, 80) || '未知歌手',
+          album: cleanText(raw.AlbumName, 80),
+          durationMs: Number(raw.Duration || 0) * 1000,
+          coverUrl: '',
+          playable: Number(raw.PayType ?? 0) === 0,
+        });
+        if (item) out.push(item);
+      }
+      if (out.length) return out;
+    }
+  } catch {
+    /* 走 mobiles 兜底 */
   }
-  return out;
+  return searchKugouMobiles(query);
 }
 
 async function searchKuwoProvider(query: string): Promise<MusicSummary[]> {
   const json = await fetchJson<any>(
     `https://search.kuwo.cn/r.s?client=kt&all=${encodeURIComponent(query)}&pn=0&rn=${PER_PROVIDER_LIMIT}&uid=0&ver=kwplayer_ar_9.3.2.1&vipver=1&show_copyright_off=1&newver=1&ft=music&cluster=0&strategy=2012&encoding=utf8&rformat=json&vermerge=1&mobi=1`,
-    { referer: PROVIDERS.kuwo.referer, timeoutMs: 5200 },
+    { referer: PROVIDERS.kuwo.referer, timeoutMs: 2600 },
   );
   const rawList: any[] = Array.isArray(json?.abslist) ? json.abslist : [];
   const out: MusicSummary[] = [];
@@ -341,13 +410,15 @@ async function searchKuwoProvider(query: string): Promise<MusicSummary[]> {
     const rid = String(raw.MUSICRID || raw.DC_TARGETID || '').replace(/^MUSIC_/i, '');
     if (!/^\d{3,20}$/.test(rid)) continue;
     const pay = raw.payInfo || {};
+    const paytype = Number(pay.paytype ?? 0);
     const item = buildSummary('kuwo', rid, {
       title: cleanText(raw.SONGNAME || raw.NAME, 80),
       artist: cleanText(raw.ARTIST, 80) || '未知歌手',
       album: cleanText(raw.ALBUM, 80),
       durationMs: Number(raw.DURATION || 0) * 1000,
       coverUrl: '',
-      playable: Number(pay.paytype ?? 0) === 0,
+      // 酷我 paytype：0 免费、2 普通（anti.s 实测可出整曲）、3 VIP（只给试听片段）
+      playable: paytype === 0 || paytype === 2,
     });
     if (item) out.push(item);
   }
@@ -404,12 +475,33 @@ function relevanceScore(item: MusicSummary, query: string): number {
     .map((t) => normalizeText(t))
     .filter(Boolean);
   if (tokens.length && !tokens.every((tok) => `${title}${artist}`.includes(tok))) score += 3;
+  // 同名结果里优先展示能直接播放的版本，避免满屏 VIP 把可播原唱压到后面
+  if (!item.playable) score += 0.8;
   return score + PROVIDERS[item.source].priority * 0.05;
 }
 
 interface AggregatedSearch {
   items: MusicSummary[];
   all: MusicSummary[];
+}
+
+function withProviderCache(source: ExternalSource, query: string, run: () => Promise<MusicSummary[]>): Promise<MusicSummary[]> {
+  const key = `${source}:${query.toLowerCase()}`;
+  const cached = providerCache.get(key);
+  if (cached && Date.now() - cached.ts < PROVIDER_CACHE_TTL_MS) return Promise.resolve(cached.items);
+  return run().then((items) => {
+    if (items.length) {
+      providerCache.delete(key);
+      providerCache.set(key, { ts: Date.now(), items });
+      if (providerCache.size > MAX_PROVIDER_CACHE) {
+        for (const [cacheKey, entry] of providerCache) {
+          if (providerCache.size <= MAX_PROVIDER_CACHE) break;
+          if (Date.now() - entry.ts > PROVIDER_CACHE_TTL_MS || providerCache.size > MAX_PROVIDER_CACHE) providerCache.delete(cacheKey);
+        }
+      }
+    }
+    return items;
+  });
 }
 
 async function aggregateSearchInternal(query: string, useCache: boolean): Promise<AggregatedSearch> {
@@ -425,7 +517,10 @@ async function aggregateSearchInternal(query: string, useCache: boolean): Promis
     { source: 'kugou', run: () => searchKugouProvider(query) },
     { source: 'kuwo', run: () => searchKuwoProvider(query) },
   ];
-  const settled = await Promise.all(providers.map((p) => safeProvider(p.run, 6200)));
+  // 单个平台超时 2.8s：任何一个源卡住都不能拖慢整次搜索（国内机房实测各源 0.3–1.5s）
+  const settled = await Promise.all(
+    providers.map((p) => safeProvider(() => withProviderCache(p.source, query, p.run), 2800)),
+  );
   const okCount = settled.filter((s) => s.ok).length;
   if (!okCount) throw new HttpError(502, '搜索服务暂时不可用，请稍后再试，或先听奶歌精选。');
 
@@ -437,24 +532,33 @@ async function aggregateSearchInternal(query: string, useCache: boolean): Promis
     }
   }
 
-  // 同名同歌手去重合并：优先可播放的，其次按平台优先级（网易云 → QQ → 酷狗 → 酷我）
-  const groups = new Map<string, MusicSummary[]>();
+  // 同名同歌手去重合并：优先可播放的，其次按平台优先级（网易云 → QQ → 酷狗 → 酷我）；
+  // 时长差超过 15 秒的（如完整版与铃声/试听剪辑）视为不同版本，不合并，避免把剪辑版当成原曲。
+  const clusters = new Map<string, MusicSummary[][]>();
   for (const item of all) {
     const gk = `${normalizeText(item.title)}::${primaryArtistKey(item.artist)}`;
-    const group = groups.get(gk);
-    if (group) group.push(item);
-    else groups.set(gk, [item]);
+    const list = clusters.get(gk);
+    const bucket = list || [];
+    let target = bucket.find((group) => group.some((g) => Math.abs(g.durationMs - item.durationMs) <= 15000));
+    if (!target) {
+      target = [];
+      bucket.push(target);
+    }
+    target.push(item);
+    if (!list) clusters.set(gk, bucket);
   }
   const chosen: MusicSummary[] = [];
-  for (const group of groups.values()) {
-    const sorted = [...group].sort((a, b) => {
-      if (a.playable !== b.playable) return a.playable ? -1 : 1;
-      return PROVIDERS[a.source].priority - PROVIDERS[b.source].priority;
-    });
-    const best = sorted[0];
-    best.altIds = sorted.slice(1).map((s) => s.id);
-    rememberSummary(best);
-    chosen.push(best);
+  for (const bucket of clusters.values()) {
+    for (const group of bucket) {
+      const sorted = [...group].sort((a, b) => {
+        if (a.playable !== b.playable) return a.playable ? -1 : 1;
+        return PROVIDERS[a.source].priority - PROVIDERS[b.source].priority;
+      });
+      const best = sorted[0];
+      best.altIds = sorted.slice(1).map((s) => s.id);
+      rememberSummary(best);
+      chosen.push(best);
+    }
   }
   chosen.sort((a, b) => relevanceScore(a, query) - relevanceScore(b, query));
 
@@ -469,12 +573,8 @@ async function aggregateSearchInternal(query: string, useCache: boolean): Promis
   return { items, all };
 }
 
-/** 聚合全网曲库搜索（网易云 / QQ 音乐 / 酷狗 / 酷我），返回去重合并后的结果。 */
-export async function searchAllSongs(rawQuery: unknown): Promise<MusicSummary[]> {
-  const query = String(rawQuery ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
-  if (!query) throw new HttpError(400, '请输入歌名、歌手或专辑。');
-  const { items } = await aggregateSearchInternal(query, true);
-  return items.map((item) => ({
+function toSearchResult(item: MusicSummary) {
+  return {
     id: item.id,
     source: item.source,
     sourceId: item.sourceId,
@@ -487,7 +587,45 @@ export async function searchAllSongs(rawQuery: unknown): Promise<MusicSummary[]>
     palette: item.palette,
     icon: item.icon,
     tags: item.tags,
-  }));
+  };
+}
+
+/** 聚合全网曲库搜索（网易云 / QQ 音乐 / 酷狗 / 酷我），返回去重合并后的结果。 */
+export async function searchAllSongs(rawQuery: unknown): Promise<MusicSummary[]> {
+  const query = String(rawQuery ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (!query) throw new HttpError(400, '请输入歌名、歌手或专辑。');
+  const { items } = await aggregateSearchInternal(query, true);
+  return items.map(toSearchResult) as MusicSummary[];
+}
+
+/**
+ * 浏览器端通过 QQ 音乐 JSONP 搜到的结果回传登记（服务端所在机房可能被 QQ 限流/遮挡），
+ * 校验后写入摘要缓存，后续点歌、歌词与其它客户端播放都能按 songId 取到元数据。
+ */
+export function importClientSummaries(rawList: unknown) {
+  if (!Array.isArray(rawList)) throw new HttpError(400, '曲目数据格式不正确。');
+  const out: MusicSummary[] = [];
+  for (const raw of rawList.slice(0, 30)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const r = raw as Record<string, unknown>;
+    if (String(r.source ?? '') !== 'qq') continue;
+    const sourceId = String(r.sourceId ?? '').trim();
+    if (!/^[0-9A-Za-z]{8,24}$/.test(sourceId)) continue;
+    const durationRaw = Number(r.durationMs || 0);
+    const durationMs = durationRaw >= 5000 && durationRaw <= 35 * 60 * 1000 ? durationRaw : 240000;
+    const item = buildSummary('qq', sourceId, {
+      title: cleanText(r.title, 80),
+      artist: cleanText(r.artist, 80) || '未知歌手',
+      album: cleanText(r.album, 80),
+      durationMs,
+      coverUrl: String(r.coverUrl || ''),
+      playable: Boolean(r.playable),
+    });
+    if (!item) continue;
+    rememberSummary(item);
+    out.push(item);
+  }
+  return out.map(toSearchResult);
 }
 
 // ---------- 歌词 ----------
@@ -669,21 +807,31 @@ async function resolveKugouDirect(hash: string): Promise<string> {
 }
 
 async function resolveKuwoDirect(rid: string, durationMs: number): Promise<string> {
-  const text = await fetchText(
-    `https://antiserver.kuwo.cn/anti.s?type=convert_url&format=mp3&response=url&rid=MUSIC_${encodeURIComponent(rid)}`,
-    { referer: PROVIDERS.kuwo.referer, timeoutMs: 5000 },
-  );
-  const rawUrl = text.trim();
-  if (!/^https?:\/\//.test(rawUrl)) throw new Error('kuwo audio unavailable');
-  const url = rawUrl.replace(/^http:\/\//, 'https://');
-  // 酷我对部分付费歌曲只返回几十秒试听：按时长估算码率，过低视为试听片段不可用
+  const url = `https://antiserver.kuwo.cn/anti.s?type=convert_url&format=mp3&response=url&rid=MUSIC_${encodeURIComponent(rid)}`;
+  let rawUrl = '';
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 2 && !rawUrl; attempt += 1) {
+    try {
+      rawUrl = (await fetchText(url, { referer: PROVIDERS.kuwo.referer, timeoutMs: 4000 })).trim();
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  if (!/^https?:\/\//.test(rawUrl)) {
+    if (lastError) throw lastError;
+    throw new Error('kuwo audio unavailable');
+  }
+  const directUrl = rawUrl.replace(/^http:\/\//, 'https://');
+  // 酷我对部分 VIP / 付费歌曲只返回固定试听片段（约 11–12 秒，文件名 588957081.mp3）
+  if (/\/588957081\.mp3(?:\?|$)/i.test(directUrl)) throw new Error('kuwo preview only');
+  // 另按文件大小估算码率，过低（<40kbps）也视为试听片段不可用；HEAD 失败不拦截，交给实际播放请求判断
   if (durationMs > 60_000) {
     let tooShort = false;
     try {
-      const head = await fetch(url, {
+      const head = await fetch(directUrl, {
         method: 'HEAD',
         headers: { 'User-Agent': NET_UA, Referer: PROVIDERS.kuwo.referer },
-        signal: AbortSignal.timeout(3500),
+        signal: AbortSignal.timeout(3000),
       });
       const len = Number(head.headers.get('content-length') || 0);
       if (head.ok && len > 0) {
@@ -691,11 +839,11 @@ async function resolveKuwoDirect(rid: string, durationMs: number): Promise<strin
         if (kbps < 40) tooShort = true;
       }
     } catch {
-      /* HEAD 失败不拦截，交给实际播放请求判断 */
+      /* HEAD 失败不拦截 */
     }
     if (tooShort) throw new Error('kuwo preview only');
   }
-  return url;
+  return directUrl;
 }
 
 async function getDirectAudio(summary: MusicSummary, force: boolean): Promise<{ url: string; kind: 'browser' | 'direct'; expiresAt: number }> {
@@ -762,7 +910,14 @@ async function ensureDynamicCandidates(summary: MusicSummary): Promise<void> {
       const { all } = await aggregateSearchInternal(query, true);
       const normTitle = normalizeText(summary.title);
       const matches = all
-        .filter((it) => it.id !== summary.id && normalizeText(it.title) === normTitle && artistMatches(it.artist, summary.artist))
+        .filter(
+          (it) =>
+            it.id !== summary.id &&
+            normalizeText(it.title) === normTitle &&
+            artistMatches(it.artist, summary.artist) &&
+            // 时长明显不符的（铃声 / 试听剪辑）不能当作原曲完整版
+            (!summary.durationMs || !it.durationMs || Math.abs(it.durationMs - summary.durationMs) <= 15000),
+        )
         .sort((a, b) => {
           if (a.playable !== b.playable) return a.playable ? -1 : 1;
           return PROVIDERS[a.source].priority - PROVIDERS[b.source].priority;
@@ -817,11 +972,13 @@ export async function resolveMusicAudio(
   return hit;
 }
 
-/** 点歌时校验：确认这首歌至少有一个可播放的完整音源（网易云可播曲目直接信任浏览器直连）。 */
+/** 点歌时校验：确认这首歌至少有一个可播放的完整音源。 */
 export async function ensureMusicPlayable(songId: string): Promise<boolean> {
   const summary = getRememberedMusicSummary(songId);
   if (!summary) return false;
   if (summary.source === 'netease' && summary.playable) return true;
+  // QQ 免费曲目由浏览器端 JSONP 取 vkey 播放（线上服务器在境外，QQ 取链会被拒），这里信任搜索结果里的可播标记
+  if (summary.source === 'qq' && summary.playable) return true;
   try {
     const resolved = await resolveMusicAudio(songId, {});
     return Boolean(resolved?.url);

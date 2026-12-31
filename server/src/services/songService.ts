@@ -9,6 +9,7 @@ import {
   ensureMusicPlayable,
   fetchMusicLyrics,
   getRememberedMusicSummary,
+  importClientSummaries,
   isExternalSongId,
   resolveMusicAudio,
   searchAllSongs,
@@ -871,6 +872,11 @@ export function subscribeSongUser(userId: string, res: Response): () => void {
 // ---------- 对外：曲库检索与单曲详情 ----------
 export async function searchSongs(rawQuery: unknown) {
   return { results: await searchAllSongs(rawQuery) };
+}
+
+/** 浏览器端 QQ JSONP 搜索回传的曲目：登记进内存摘要并返回规范化后的搜索结果。 */
+export function importSongSummaries(rawList: unknown) {
+  return { results: importClientSummaries(rawList) };
 }
 
 export async function getSongTrack(rawSongId: unknown): Promise<SongDef> {

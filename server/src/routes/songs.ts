@@ -29,6 +29,12 @@ songsRouter.get('/search', async (req, res) => {
   res.json(await songs.searchSongs(query));
 });
 
+/** 浏览器端通过 QQ 音乐 JSONP 搜索后回传登记曲目（服务端机房被 QQ 限流时仍能正常点歌） */
+songsRouter.post('/summaries', (req, res) => {
+  if (tooManyAttempts(req, 'song-summaries', 120, 5 * 60 * 1000)) throw tooMany('请求太频繁了，请稍后再试。');
+  res.json(songs.importSongSummaries(req.body?.items));
+});
+
 songsRouter.get('/track/:songId', async (req, res) => {
   res.json({ song: await songs.getSongTrack(req.params.songId) });
 });

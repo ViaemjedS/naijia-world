@@ -17,6 +17,8 @@
 - 奶歌多平台曲源（2026-12-31 晚，已推送并部署线上 `a736a4c`）：`server/src/services/musicService.ts` 聚合 网易云 / QQ音乐 / 酷狗 / 酷我 四平台并行搜索（250–400ms，4 源去重合并、可播优先、结果缓存 5 分钟），id 前缀 `ne_/qq_/kg_/kw_`；播放 `GET /api/songs/audio/:songId?exclude=` 返回浏览器直连地址（网易云外链、QQ `aqqmusic.tc.qq.com` m4a、酷狗 `sharefs.kugou.com` mp3、酷我 `kw-*.kuwo.cn` mp3），失败逐源排除换 altIds/动态补搜候选，仍失败回退 `/api/songs/stream/:id` 服务端代理（Range 透传、不落盘）；歌词按源取 + 跨源兜底（`baseTitleKey` 去副标题匹配）。前端点歌面板改为「全网点歌」+ 源徽标/源标签（`.ng-src-chip` / `.ng-src-tag`）。验证：`.runtime/ng-multi.mjs`（四平台直连播放 + 拦截 QQ CDN 回退 + 320 宽）、`ng-e2e.mjs`、`ng-mobile.mjs`、`ng-multi-api.mjs` 全过。线上验证：`/api/health` 正常、`SongPage-OtYcdinP.js` 含「全网点歌」、`/api/songs/audio/*` 未登录 401、单进程 pid 91039 监听 4173。
 - 验收：`npm run typecheck`、`npm run build`、`npm test`（17 项）、`scripts/e2e.mjs`（60+ 断言、双视口）均通过。
 
+- 奶歌修复原唱/VIP/慢（2026-12-31 晚，本地已提交待部署）：线上印尼服务器被 QQ 限流/地域限制（搜索 `req.code=2001`、`CgiGetVkey` 全 `result=104003`），QQ 曲源改由**浏览器端 JSONP** 搜索（`num_per_page:20`，24h 内有效）并回传 `POST /api/songs/summaries` 登记，播放时浏览器 JSONP `CgiGetVkey` 直接取 QQ CDN 直链（失败/被 exclude 再走 `/api/songs/audio`）；服务端单源超时 2.8s + 3 分钟源级缓存、QQ 兜底 smartbox、酷狗兜底 mobiles、酷我 paytype 0/2 可播且剔除 `588957081.mp3` 试听片段；去重与动态补搜按「歌名+首位歌手+时长 ±15s」分簇（防剪辑版冒充原曲），可播权重 0.8 保持原唱靠前；VIP 曲目带 VIP 小标但可点歌（服务端校验+补搜可出免费完整原唱，实测周杰伦《晴天》4:29 可播）；前端搜索服务端+QQ JSONP 渐进合并（首屏 QQ 约 0.3–0.9s）。验证脚本：`.runtime/ng-qq-jsonp.mjs`（新增）、`ng-multi/ng-mobile/ng-e2e` 全过。待用户通知再 push + `deploy-server.sh`。
+
 ## 用户与协作偏好
 - 用中文、直接给结论与操作步骤；改动后说明验证结果，不夸大、不藏问题。
 - 喜欢简洁白色风格，**网站主要面向手机端（用户 2026-12-30 深夜特别强调：手机端一定要做好）**：新功能/页面必须在 390×844、360×640、320×568 与手机横屏下过一遍（触控目标、无横向溢出、输入框 ≥16px、抽屉/弹层不遮挡、键盘与安全区），再适配桌面；游戏页保持原中世纪风格。

@@ -229,6 +229,185 @@ const inviting = ref(false);
 let searchTimer: number | undefined;
 let searchSeq = 0;
 let skipSearchWatch = false;
+let jsonpCounter = 0;
+const SEARCH_SOURCE_PRIORITY: Record<string, number> = { netease: 0, qq: 1, kugou: 2, kuwo: 3 };
+
+// ---------- 浏览器端 JSONP（QQ 音乐搜索 / 取链） ----------
+function jsonpRequest<T>(url: string, timeoutMs = 4200): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const callbackName = `__njJsonp${Date.now().toString(36)}${++jsonpCounter}`;
+    const script = document.createElement('script');
+    let done = false;
+    const cleanup = () => {
+      window.clearTimeout(timer);
+      script.onload = null;
+      script.onerror = null;
+      script.remove();
+      try {
+        delete (window as unknown as Record<string, unknown>)[callbackName];
+      } catch {
+        /* ignore */
+      }
+    };
+    const finish = (fn: () => void) => {
+      if (done) return;
+      done = true;
+      cleanup();
+      fn();
+    };
+    const timer = window.setTimeout(() => finish(() => reject(new Error('jsonp timeout'))), timeoutMs);
+    (window as unknown as Record<string, unknown>)[callbackName] = (data: T) => finish(() => resolve(data));
+    script.onerror = () => finish(() => reject(new Error('jsonp error')));
+    script.async = true;
+    script.src = `${url}${url.includes('?') ? '&' : '?'}callback=${callbackName}`;
+    document.head.appendChild(script);
+  });
+}
+
+interface QqRawSong {
+  mid?: string;
+  name?: string;
+  title?: string;
+  singer?: { name?: string }[];
+  album?: { name?: string; mid?: string };
+  interval?: number;
+  pay?: { pay_play?: number };
+}
+
+/** 浏览器端直接检索 QQ 音乐（线上服务器在境外会被 QQ 限流返回 2001，用户本地网络可正常访问）。 */
+async function searchQqInBrowser(query: string): Promise<SearchItem[]> {
+  const data = {
+    comm: { ct: 11, cv: 1003006, v: 1003006, os: 'android', uin: 0 },
+    req: {
+      module: 'music.search.SearchCgiService',
+      method: 'DoSearchForQQMusicMobile',
+      param: { search_type: 0, query, num_per_page: 20, page_num: 1, grp: 1 },
+    },
+  };
+  const json = await jsonpRequest<any>(
+    `https://u.y.qq.com/cgi-bin/musicu.fcg?format=jsonp&data=${encodeURIComponent(JSON.stringify(data))}`,
+    4200,
+  );
+  if (Number(json?.req?.code ?? 0) !== 0) throw new Error('qq search failed');
+  const rawMap = json?.req?.data?.body?.item_song;
+  const rawList: QqRawSong[] = Array.isArray(rawMap) ? rawMap : rawMap && typeof rawMap === 'object' ? Object.values(rawMap) : [];
+  const payload: Record<string, unknown>[] = [];
+  for (const raw of rawList) {
+    if (!raw || typeof raw !== 'object') continue;
+    const mid = String(raw.mid || '');
+    if (!/^[0-9A-Za-z]{8,24}$/.test(mid)) continue;
+    const album = raw.album || {};
+    const albumMid = /^[0-9A-Za-z]+$/.test(String(album.mid || '')) ? String(album.mid) : '';
+    const artist = (Array.isArray(raw.singer) ? raw.singer : [])
+      .map((s) => String(s?.name || '').trim())
+      .filter(Boolean)
+      .join(' / ');
+    payload.push({
+      source: 'qq',
+      sourceId: mid,
+      title: String(raw.name || raw.title || '').trim(),
+      artist: artist || '未知歌手',
+      album: String(album.name || '').trim(),
+      durationMs: Number(raw.interval || 0) * 1000,
+      coverUrl: albumMid ? `https://y.gtimg.cn/music/photo_new/T002R300x300M000${albumMid}.jpg` : '',
+      playable: Number(raw.pay?.pay_play ?? 0) === 0,
+    });
+  }
+  if (!payload.length) return [];
+  // 回传服务端登记摘要（生成调色板/缓存元数据并让点歌、歌词接口认得这些曲目）
+  const res = await api<{ results: SearchItem[] }>('/api/songs/summaries', { method: 'POST', body: { items: payload } });
+  return res.results || [];
+}
+
+/** 浏览器端向 QQ 音乐换取播放直链（免费曲目才有 purl；VIP 曲目返回空）。 */
+async function resolveQqDirectInBrowser(mid: string): Promise<string> {
+  const data = {
+    req_0: {
+      module: 'vkey.GetVkeyServer',
+      method: 'CgiGetVkey',
+      param: { guid: '10000', songmid: [mid], songtype: [0], uin: '0', loginflag: 1, platform: '20' },
+    },
+    comm: { uin: 0, format: 'json', ct: 24, cv: 0 },
+  };
+  const json = await jsonpRequest<any>(
+    `https://u.y.qq.com/cgi-bin/musicu.fcg?format=jsonp&data=${encodeURIComponent(JSON.stringify(data))}`,
+    3500,
+  );
+  const info = (json?.req_0?.data?.midurlinfo || [])[0] || {};
+  const purl = String(info.purl || '');
+  if (!purl) throw new Error('qq no purl');
+  const sipRaw =
+    Array.isArray(json?.req_0?.data?.sip) && json.req_0.data.sip[0]
+      ? String(json.req_0.data.sip[0])
+      : 'https://ws.stream.qqmusic.qq.com/';
+  const base = sipRaw.replace(/^http:\/\//, 'https://').replace(/\/?$/, '/');
+  return `${base}${purl.replace(/^\//, '')}`;
+}
+
+// ---------- 搜索合并排序（与后端保持同一套规则，多源结果先到先显示） ----------
+function normalizeSearchText(value: string): string {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[\s\u3000]+/g, '')
+    .replace(/[（）()[\]【】《》·'"`~!@#$%^&*+=|\\/:;,.?！？，。、\-_—]/g, '');
+}
+
+function primaryArtistKey(artist: string): string {
+  return normalizeSearchText(String(artist || '').split(/\s*[/,，&、]\s*/)[0] || '');
+}
+
+function searchScore(item: SearchItem, query: string): number {
+  const q = normalizeSearchText(query);
+  const title = normalizeSearchText(item.title);
+  const artist = normalizeSearchText(item.artist);
+  let score = 6;
+  if (title === q) score = 0;
+  else if (title.startsWith(q)) score = 1;
+  else if (title.includes(q)) score = 2;
+  else if (artist.includes(q)) score = 3;
+  const tokens = query
+    .toLowerCase()
+    .split(/\s+/)
+    .map((t) => normalizeSearchText(t))
+    .filter(Boolean);
+  if (tokens.length && !tokens.every((tok) => `${title}${artist}`.includes(tok))) score += 3;
+  // 同名结果里优先展示能播的版本，避免满屏 VIP 把可播歌曲压到后面
+  if (!item.playable) score += 0.8;
+  return score + (SEARCH_SOURCE_PRIORITY[item.source] ?? 9) * 0.05;
+}
+
+function mergeSearchResults(raw: SearchItem[], query: string): SearchItem[] {
+  const byId = new Map<string, SearchItem>();
+  for (const item of raw) {
+    const prev = byId.get(item.id);
+    if (!prev || (item.playable && !prev.playable)) byId.set(item.id, item);
+  }
+  // 同名同歌手按「时长相近（≤15 秒）」分簇合并，避免把 1 分多钟的剪辑版和完整原曲混为一条
+  const clusters = new Map<string, SearchItem[][]>();
+  for (const item of byId.values()) {
+    const key = `${normalizeSearchText(item.title)}::${primaryArtistKey(item.artist)}`;
+    const bucket = clusters.get(key) || [];
+    let target = bucket.find((group) => group.some((g) => Math.abs(g.durationMs - item.durationMs) <= 15000));
+    if (!target) {
+      target = [];
+      bucket.push(target);
+    }
+    target.push(item);
+    if (!clusters.has(key)) clusters.set(key, bucket);
+  }
+  const chosen: SearchItem[] = [];
+  for (const bucket of clusters.values()) {
+    for (const list of bucket) {
+      const sorted = [...list].sort((a, b) => {
+        if (a.playable !== b.playable) return a.playable ? -1 : 1;
+        return (SEARCH_SOURCE_PRIORITY[a.source] ?? 9) - (SEARCH_SOURCE_PRIORITY[b.source] ?? 9);
+      });
+      chosen.push(sorted[0]);
+    }
+  }
+  chosen.sort((a, b) => searchScore(a, query) - searchScore(b, query));
+  return chosen.slice(0, 30);
+}
 
 const activeInvites = computed(() => invites.value.filter((inv) => inv.expiresAt > invitesNow.value));
 const inviteLink = computed(() => (room.value ? `${location.origin}/song?room=${room.value.code}` : ''));
@@ -490,6 +669,20 @@ async function resolveAndLoadAudio(cur: CurrentView): Promise<void> {
     return;
   }
   try {
+    const isQqSong = songId.startsWith('qq_') || meta?.source === 'qq';
+    if (isQqSong && !audioTriedSources.includes('qq')) {
+      // 线上服务器在境外，QQ 取链接口会拒绝境外 IP；优先在浏览器端 JSONP 换取 vkey 直连 QQ CDN
+      try {
+        const directUrl = await resolveQqDirectInBrowser(songId.replace(/^qq_/, ''));
+        if (seq !== audioResolveSeq || current.value?.songId !== songId) return;
+        audioCurrentSource = 'qq';
+        applyAudioSrc(directUrl, cur);
+        return;
+      } catch {
+        if (seq !== audioResolveSeq || current.value?.songId !== songId) return;
+        // 浏览器取链失败（VIP 无 purl / 境外网络）：继续走服务端尝试同名同歌手的其它音源版本
+      }
+    }
     const params = new URLSearchParams();
     if (audioTriedSources.length) params.set('exclude', audioTriedSources.join(','));
     const qs = params.toString();
@@ -1137,19 +1330,52 @@ async function runSearch(raw: string): Promise<void> {
   searching.value = true;
   searchDone.value = false;
   searchError.value = '';
-  try {
-    const res = await api<{ results: SearchItem[] }>(`/api/songs/search?q=${encodeURIComponent(query)}`);
-    if (seq !== searchSeq) return;
-    searchResults.value = res.results || [];
+  searchResults.value = [];
+  let rawItems: SearchItem[] = [];
+  let pending = 2;
+  let received = false;
+  let anySuccess = false;
+  let firstError = '';
+  const applyItems = (items: SearchItem[]) => {
+    if (seq !== searchSeq || !items.length) return;
+    received = true;
+    rawItems = rawItems.concat(items);
+    searchResults.value = mergeSearchResults(rawItems, query);
     searchDone.value = true;
-  } catch (error) {
+  };
+  const finish = () => {
     if (seq !== searchSeq) return;
-    searchResults.value = [];
-    searchDone.value = true;
-    searchError.value = error instanceof Error ? error.message : '搜索失败，请稍后再试。';
-  } finally {
-    if (seq === searchSeq) searching.value = false;
-  }
+    pending -= 1;
+    if (pending > 0) return;
+    searching.value = false;
+    rawItems = [];
+    if (!received) {
+      searchDone.value = true;
+      searchResults.value = [];
+      searchError.value = anySuccess ? '' : firstError || '搜索失败，请稍后再试。';
+    }
+  };
+  // 服务端聚合（网易云 / 酷狗 / 酷我 + QQ 兜底）与浏览器端 QQ JSONP 并行，谁先回来先展示谁
+  void api<{ results: SearchItem[] }>(`/api/songs/search?q=${encodeURIComponent(query)}`)
+    .then((res) => {
+      if (seq !== searchSeq) return;
+      anySuccess = true;
+      applyItems(res.results || []);
+    })
+    .catch((error: unknown) => {
+      if (!firstError) firstError = error instanceof Error ? error.message : '';
+    })
+    .finally(finish);
+  void searchQqInBrowser(query)
+    .then((items) => {
+      if (seq !== searchSeq) return;
+      anySuccess = true;
+      applyItems(items);
+    })
+    .catch(() => {
+      /* QQ 在境外或网络受限时静默跳过，其它平台结果仍可用 */
+    })
+    .finally(finish);
 }
 
 function quickSearch(term: string): void {
@@ -1180,7 +1406,7 @@ watch(searchQuery, (value) => {
   }
   searchTimer = window.setTimeout(() => {
     void runSearch(query);
-  }, 380);
+  }, 300);
 });
 
 // ---------- 好友邀请 ----------
@@ -1720,24 +1946,11 @@ function localStorageFix(): void {
                 <button v-if="searchQuery" type="button" class="ng-search-clear" aria-label="清空搜索" @click="clearSearch"><AppIcon name="close" :size="13" /></button>
                 <button type="submit" class="ng-search-btn" :disabled="searching || !searchQuery.trim()">{{ searching ? '…' : '搜索' }}</button>
               </form>
-              <div v-if="!searchDone && !searching" class="ng-search-hints">
-                <p>试试搜这些</p>
-                <div class="ng-chip-row">
-                  <button v-for="term in HOT_TERMS" :key="term" type="button" @click="quickSearch(term)">{{ term }}</button>
-                </div>
-                <p class="ng-lib-note">聚合网易云 / QQ音乐 / 酷狗 / 酷我四个平台搜索，仅供在线试听；版权 / VIP 受限的曲目会标注为不可点播。</p>
-              </div>
-              <div v-else-if="searching" class="ng-panel-empty small">正在搜索网易云 / QQ音乐 / 酷狗 / 酷我曲库…</div>
-              <div v-else-if="searchError" class="ng-panel-empty error">
-                <p>{{ searchError }}</p>
-                <button type="button" class="nj-btn nj-btn-soft ng-btn-sm" @click="runSearch(searchQuery)">重试</button>
-              </div>
-              <div v-else-if="searchDone && !searchResults.length" class="ng-panel-empty small">没有找到相关歌曲，换个关键词试试。</div>
-              <div v-else-if="searchResults.length" class="ng-song-list">
+              <div v-if="searchResults.length" class="ng-song-list">
                 <div v-for="item in searchResults" :key="item.id" class="ng-song-row">
                   <SongCover :song="item" :size="44" />
                   <div class="ng-song-meta">
-                    <strong class="ng-song-title"><span>{{ item.title }}</span><i class="ng-src-chip" :class="item.source">{{ sourceLabel(item.source) }}</i></strong>
+                    <strong class="ng-song-title"><span>{{ item.title }}</span><i class="ng-src-chip" :class="item.source">{{ sourceLabel(item.source) }}</i><i v-if="!item.playable" class="ng-vip-chip">VIP</i></strong>
                     <span>{{ item.artist }}<em v-if="item.album"> · {{ item.album }}</em></span>
                   </div>
                   <span class="ng-song-dur">{{ formatDuration(item.durationMs) }}</span>
@@ -1745,10 +1958,25 @@ function localStorageFix(): void {
                     type="button"
                     class="ng-add-btn"
                     :class="{ queued: isInQueue(item.id), disabled: !item.playable }"
-                    :disabled="!item.playable || isInQueue(item.id) || queueingId === item.id"
+                    :disabled="isInQueue(item.id) || queueingId === item.id"
+                    :title="!item.playable ? '平台标注为 VIP，点歌会自动寻找同歌手可播放的完整版本' : ''"
                     @click="queueTrack(item.id, item.title)"
-                  >{{ !item.playable ? 'VIP' : queueingId === item.id ? '…' : isInQueue(item.id) ? (current?.songId === item.id ? '播放中' : '已点') : '点歌' }}</button>
+                  >{{ queueingId === item.id ? '…' : isInQueue(item.id) ? (current?.songId === item.id ? '播放中' : '已点') : '点歌' }}</button>
                 </div>
+                <div v-if="searching" class="ng-search-more">正在补充其他平台结果…</div>
+              </div>
+              <div v-else-if="searching" class="ng-panel-empty small">正在搜索网易云 / QQ音乐 / 酷狗 / 酷我曲库…</div>
+              <div v-else-if="searchError" class="ng-panel-empty error">
+                <p>{{ searchError }}</p>
+                <button type="button" class="nj-btn nj-btn-soft ng-btn-sm" @click="runSearch(searchQuery)">重试</button>
+              </div>
+              <div v-else-if="searchDone" class="ng-panel-empty small">没有找到相关歌曲，换个关键词试试。</div>
+              <div v-else class="ng-search-hints">
+                <p>试试搜这些</p>
+                <div class="ng-chip-row">
+                  <button v-for="term in HOT_TERMS" :key="term" type="button" @click="quickSearch(term)">{{ term }}</button>
+                </div>
+                <p class="ng-lib-note">聚合网易云 / QQ音乐 / 酷狗 / 酷我四个平台搜索，仅供在线试听；标 VIP 的曲目点歌时会自动寻找同歌手可播放的完整版本。</p>
               </div>
             </template>
             <template v-else>

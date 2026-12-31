@@ -1,5 +1,5 @@
 // 生成奶歌内置原创曲库：
-// 1) web/public/assets/music/naige/*.mp3（纯代码合成的器乐伴奏，22050Hz 单声道 96kbps）
+// 1) web/public/assets/music/naige/*.mp3（纯代码合成的器乐伴奏，22050Hz 单声道 48kbps）
 // 2) server/src/data/songCatalog.ts（运行时曲库与歌词时间轴）
 // 用法：npm run songs:build
 
@@ -433,7 +433,7 @@ function renderSong(def) {
 }
 
 function encodeMp3(mix) {
-  const encoder = new Mp3Encoder(1, SR, 96);
+  const encoder = new Mp3Encoder(1, SR, 48);
   const blockSize = 1152;
   const pcm = new Int16Array(mix.length);
   for (let i = 0; i < mix.length; i += 1) {

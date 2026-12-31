@@ -29,6 +29,16 @@ const palette = computed(() => props.song?.palette || { bg: '#ffe3d1', accent: '
 const hasImage = computed(() => Boolean(props.song?.coverUrl) && !failed.value);
 const icon = computed(() => props.song?.icon || 'music');
 
+// 网易云封面原图可达数 MB，按显示尺寸（2x 屏）让 CDN 返回压缩缩略图，移动端与慢网都省流量
+const coverSrc = computed(() => {
+  const raw = props.song?.coverUrl || '';
+  if (!raw) return '';
+  if (!/music\.126\.net/i.test(raw) || raw.includes('param=')) return raw;
+  // 上限 300px：主舞台封面显示 210px，2x 屏下 300px 已够清晰，单张体积从 ~6MB 降到 100–200KB，慢网不抢音频带宽
+  const px = Math.max(96, Math.min(300, Math.round((props.size || 120) * 2)));
+  return `${raw}${raw.includes('?') ? '&' : '?'}param=${px}y${px}`;
+});
+
 const style = computed(() => {
   const vars: Record<string, string> = {
     '--sc-bg': palette.value.bg,
@@ -48,7 +58,7 @@ const style = computed(() => {
     <img
       v-if="hasImage"
       class="song-cover-img"
-      :src="song?.coverUrl"
+      :src="coverSrc"
       alt=""
       :loading="eager ? 'eager' : 'lazy'"
       decoding="async"

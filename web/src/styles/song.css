@@ -1008,7 +1008,8 @@
   color: #2f8a4f;
 }
 
-.ng-now-badge.loading {
+.ng-now-badge.loading,
+.ng-now-badge.buffering {
   background: #fff6e5;
   color: #a97622;
 }

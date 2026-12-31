@@ -221,7 +221,6 @@ const currentLyrics = computed<LyricLine[]>(() => {
 const lyricsLoading = ref(false);
 const lyricsFailed = ref(false);
 const currentSongSource = computed(() => currentMeta.value?.source || '');
-const nextQueueItem = computed(() => room.value?.queue?.[0] || null);
 const theme = computed<Palette>(() => currentMeta.value?.palette || DEFAULT_PALETTE);
 const roomThemeVars = computed<Record<string, string>>(() => ({
   '--ng-bg': theme.value.bg,
@@ -237,9 +236,8 @@ const isChatVisible = computed(() => sideTab.value === 'chat' && (isDesktop.valu
 
 // ---------- 播放引擎 ----------
 const audioEl = ref<HTMLAudioElement | null>(null);
-const preloadEl = ref<HTMLAudioElement | null>(null);
 const audioBlocked = ref(false);
-const audioState = ref<'idle' | 'loading' | 'playing' | 'paused' | 'error'>('idle');
+const audioState = ref<'idle' | 'loading' | 'buffering' | 'playing' | 'paused' | 'error'>('idle');
 const positionMs = ref(0);
 const serverOffset = ref(0);
 const activeLyricIndex = computed(() => {
@@ -272,7 +270,13 @@ let clockTimer = 0;
 let invitesTimer = 0;
 let loadedSongId = '';
 let retriedSongId = '';
-let useDirectAudio = false;
+let audioRoute: 'proxy' | 'direct' = 'proxy';
+let slowNoticeSongId = '';
+let slowTimer = 0;
+let lastSeekAt = 0;
+let forceReload = false;
+let pendingAlign = false;
+let loadedStartedAt = 0;
 
 const serverNow = (): number => Date.now() + serverOffset.value;
 
@@ -284,23 +288,48 @@ function isNeteaseSong(songId: string, source?: string): boolean {
   return source === 'netease' || songId.startsWith('ne_');
 }
 
-/** 网易云外链：国内网络下浏览器可直接跟随 302 拿到 CDN 地址；用于服务端代理失败时兜底。 */
+/** 网易云外链：国内网络下浏览器可直接跟随 302 拿到 CDN 地址，比经海外服务器中转快得多。 */
 function neteaseDirectUrl(songId: string): string {
   const id = songId.startsWith('ne_') ? songId.slice(3) : songId;
   return `https://music.163.com/song/media/outer/url?id=${encodeURIComponent(id)}.mp3`;
+}
+
+function neteaseProxyUrl(songId: string): string {
+  return `/api/songs/stream/${encodeURIComponent(songId)}`;
 }
 
 function audioUrlOf(songId: string, fallback?: string, source?: string): string {
   const known = trackById(songId)?.audioUrl;
   if (known) return known;
   if (fallback) return fallback;
-  if (isNeteaseSong(songId, source)) return `/api/songs/stream/${encodeURIComponent(songId)}`;
+  if (isNeteaseSong(songId, source)) return neteaseProxyUrl(songId);
   return '';
+}
+
+function clearSlowNotice(): void {
+  if (slowTimer) window.clearTimeout(slowTimer);
+  slowTimer = 0;
+}
+
+/** 卡顿超过 3.8 秒时轻提示一次，避免页面显示“正在播放”却听不到声音时让人一头雾水。 */
+function armSlowNotice(): void {
+  const cur = current.value;
+  if (!cur || slowNoticeSongId === cur.songId) return;
+  clearSlowNotice();
+  const songId = cur.songId;
+  slowTimer = window.setTimeout(() => {
+    slowTimer = 0;
+    if (current.value?.songId === songId && audioState.value === 'buffering') {
+      slowNoticeSongId = songId;
+      notify('网络较慢，正在缓冲音频…', 2600);
+    }
+  }, 3800);
 }
 
 function stopAudio(): void {
   const audio = audioEl.value;
   if (!audio) return;
+  clearSlowNotice();
   try {
     audio.pause();
   } catch {
@@ -309,6 +338,8 @@ function stopAudio(): void {
   audio.removeAttribute('src');
   auditLoad(audio);
   audioBlocked.value = false;
+  pendingAlign = false;
+  loadedStartedAt = 0;
   audioState.value = 'idle';
 }
 
@@ -332,34 +363,69 @@ function attemptPlay(): void {
   if (!promise) return;
   promise.then(() => {
     audioBlocked.value = false;
-    if (current.value) audioState.value = 'playing';
+    // play() 成功只表示被允许播放；还没数据时保持缓冲状态，等 playing 事件再标记为已同步
+    if (current.value && audio.readyState >= 2 && !audio.paused && audioState.value !== 'playing') {
+      audioState.value = 'playing';
+    }
   }).catch((error: unknown) => {
     const name = (error as { name?: string })?.name || '';
     if (name === 'NotAllowedError') {
       audioBlocked.value = true;
       audioState.value = 'paused';
+      clearSlowNotice();
     } else if (name === 'AbortError') {
       /* 切歌/重新加载导致的中断，忽略 */
     }
   });
 }
 
+function targetInsideBuffered(audio: HTMLAudioElement, target: number, margin = 0.4): boolean {
+  try {
+    for (let i = 0; i < audio.buffered.length; i += 1) {
+      if (target >= audio.buffered.start(i) && target <= audio.buffered.end(i) - margin) return true;
+    }
+  } catch {
+    /* ignore */
+  }
+  return false;
+}
+
+function seekToTarget(audio: HTMLAudioElement, target: number): void {
+  try {
+    audio.currentTime = Math.max(0, target);
+    lastSeekAt = Date.now();
+  } catch {
+    /* ignore */
+  }
+}
+
 function alignAudio(): void {
   const audio = audioEl.value;
   const cur = current.value;
   if (!audio || !cur || loadedSongId !== cur.songId) return;
-  if (audio.readyState >= 1) {
-    const target = targetSec(cur);
-    const drift = audio.currentTime - target;
-    if (Math.abs(drift) > 0.32) {
-      try {
-        audio.currentTime = Math.max(0, target);
-      } catch {
-        /* ignore */
-      }
-    }
-  }
   if (audio.paused && !audioBlocked.value) attemptPlay();
+  if (audio.readyState < 1) return;
+  const target = targetSec(cur);
+  const drift = audio.currentTime - target;
+  // 新加载的曲目（含中途进房 / 同曲重播）：先跳到房间当前进度，再从那里开始缓冲
+  if (pendingAlign) {
+    pendingAlign = false;
+    if (Math.abs(drift) > 0.25 && !audio.seeking) seekToTarget(audio, target);
+    return;
+  }
+  if (Math.abs(drift) <= 0.32) return;
+  if (audio.seeking) return;
+  // 目标已在缓冲区内：可以无缝小跳对齐
+  if (targetInsideBuffered(audio, target)) {
+    if (Date.now() - lastSeekAt > 900) seekToTarget(audio, target);
+    return;
+  }
+  // 目标还没缓冲（慢网正在下载）：绝不能每隔一秒强跳——那会丢弃刚缓冲的数据、反复重发 Range 请求，
+  // 结果进度条在走、页面写着“已同步”，却永远播不出声音。
+  // 只有确实“正在稳定播放”且落后/超前太多时才追一次，且两次追进度至少间隔 8 秒。
+  if (audioState.value !== 'playing' || audio.readyState < 3) return;
+  if (Date.now() - lastSeekAt < 8000) return;
+  if (drift > 10 || drift < -1.2) seekToTarget(audio, target);
 }
 
 function syncAudioToRoom(): void {
@@ -374,13 +440,20 @@ function syncAudioToRoom(): void {
   }
   const meta = currentMeta.value;
   let url = audioUrlOf(cur.songId, meta?.audioUrl, meta?.source);
-  if (useDirectAudio && isNeteaseSong(cur.songId, meta?.source)) url = neteaseDirectUrl(cur.songId);
+  if (isNeteaseSong(cur.songId, meta?.source)) {
+    // 网易云曲目默认让浏览器直连外链（国内 CDN 速度远快于海外服务器中转），失败时再回退服务端代理
+    url = audioRoute === 'direct' ? neteaseDirectUrl(cur.songId) : neteaseProxyUrl(cur.songId);
+  }
   if (!url) return;
   loadedSongId = cur.songId;
+  loadedStartedAt = cur.startedAt;
   audioBlocked.value = false;
   audioState.value = 'loading';
+  clearSlowNotice();
   const abs = new URL(url, location.href).href;
-  if (audio.src !== abs) {
+  if (audio.src !== abs || forceReload) {
+    forceReload = false;
+    pendingAlign = true;
     audio.src = url;
     audio.load();
   } else {
@@ -392,51 +465,72 @@ function onAudioReady(): void {
   const audio = audioEl.value;
   const cur = current.value;
   if (!audio || !cur || loadedSongId !== cur.songId) return;
-  const target = targetSec(cur);
-  if (audio.readyState >= 1 && Math.abs(audio.currentTime - target) > 0.3) {
-    try {
-      audio.currentTime = Math.max(0, target);
-    } catch {
-      /* ignore */
-    }
+  if (pendingAlign && audio.readyState >= 1 && !audio.seeking) {
+    pendingAlign = false;
+    const target = targetSec(cur);
+    if (Math.abs(audio.currentTime - target) > 0.3) seekToTarget(audio, target);
   }
   if (!audioBlocked.value) attemptPlay();
 }
 
 function onAudioPlay(): void {
   audioBlocked.value = false;
-  if (current.value) audioState.value = 'playing';
+  if (!current.value) return;
+  // 仅当已有数据时才认为在播；否则等 playing 事件，避免“已同步但没有声音”的假状态
+  const audio = audioEl.value;
+  if (audio && audio.readyState >= 2 && !audio.paused) audioState.value = 'playing';
+}
+
+function onAudioPlaying(): void {
+  audioBlocked.value = false;
+  clearSlowNotice();
+  if (!current.value) return;
+  audioState.value = 'playing';
+  alignAudio();
+}
+
+function onAudioWaiting(): void {
+  if (!current.value) return;
+  if (audioState.value === 'playing' || audioState.value === 'loading') audioState.value = 'buffering';
+  armSlowNotice();
 }
 
 function onAudioError(): void {
   const cur = current.value;
   if (!cur || loadedSongId !== cur.songId) return;
-  // 服务端代理失败（如服务器所在地区受网易云播放限制）时，改由浏览器直连网易云外链再试一次
-  if (isNeteaseSong(cur.songId, currentMeta.value?.source) && !useDirectAudio) {
-    useDirectAudio = true;
+  clearSlowNotice();
+  const netease = isNeteaseSong(cur.songId, currentMeta.value?.source);
+  // 浏览器直连网易云 CDN 失败（版权限制、网络）时，回退到服务端代理再试一次
+  if (netease && audioRoute === 'direct') {
+    audioRoute = 'proxy';
     retriedSongId = cur.songId;
     audioState.value = 'loading';
     loadedSongId = '';
+    forceReload = true;
     syncAudioToRoom();
     return;
   }
   if (retriedSongId !== cur.songId) {
     retriedSongId = cur.songId;
     audioState.value = 'loading';
+    loadedSongId = '';
     window.setTimeout(() => {
       if (current.value?.songId === cur.songId) {
-        loadedSongId = '';
+        forceReload = true;
         syncAudioToRoom();
       }
     }, 900);
     return;
   }
   audioState.value = 'error';
+  clearSlowNotice();
   notify('音频加载失败，可能受版权限制，可以点「切歌」换一首。', 3200);
 }
 
 function unlockAudio(): void {
   audioBlocked.value = false;
+  // 被拦截期间缓冲停在开头，解锁时直接跳到房间当前进度
+  pendingAlign = true;
   alignAudio();
   attemptPlay();
 }
@@ -486,17 +580,23 @@ watch(activeLyricIndex, () => {
   void nextTick(() => scrollActiveLyric(true));
 });
 
+// 用字符串 key 做变更检测：避免每次房间快照（room 对象被替换）都误触发重对齐
 watch(
-  () => [room.value?.code || '', current.value?.songId || '', current.value?.startedAt || 0] as const,
-  ([code, songId]) => {
+  () => `${room.value?.code || ''}|${current.value?.songId || ''}|${current.value?.startedAt || 0}`,
+  () => {
+    const code = room.value?.code || '';
+    const cur = current.value;
+    const songId = cur?.songId || '';
     if (!code) {
       loadedSongId = '';
+      loadedStartedAt = 0;
       stopAudio();
       return;
     }
     updateDocumentTitle();
-    if (!songId) {
+    if (!songId || !cur) {
       loadedSongId = '';
+      loadedStartedAt = 0;
       stopAudio();
       audioState.value = 'idle';
       return;
@@ -504,9 +604,16 @@ watch(
     lyricsFailed.value = false;
     void ensureTrack(songId);
     if (loadedSongId !== songId) {
-      useDirectAudio = false;
+      audioRoute = isNeteaseSong(songId) ? 'direct' : 'proxy';
       retriedSongId = '';
+      slowNoticeSongId = '';
+      lastSeekAt = 0;
       syncAudioToRoom();
+    } else if (cur.startedAt !== loadedStartedAt) {
+      // 同一首歌被重新开始（重播）：直接跳到新的房间进度
+      loadedStartedAt = cur.startedAt;
+      pendingAlign = true;
+      alignAudio();
     } else {
       alignAudio();
     }
@@ -518,32 +625,6 @@ watch(
     }
   },
   { flush: 'post' },
-);
-
-watch(
-  () => nextQueueItem.value?.songId || '',
-  () => {
-    const el = preloadEl.value;
-    if (!el) return;
-    const item = nextQueueItem.value;
-    if (!item) {
-      try {
-        el.pause();
-        el.removeAttribute('src');
-        el.load();
-      } catch {
-        /* ignore */
-      }
-      return;
-    }
-    const url = audioUrlOf(item.songId, item.audioUrl, item.source);
-    if (!url) return;
-    const abs = new URL(url, location.href).href;
-    if (el.src !== abs) {
-      el.src = url;
-      el.load();
-    }
-  },
 );
 
 function updateDocumentTitle(): void {
@@ -618,16 +699,6 @@ function resetRoomLocal(): void {
   skipWait.value = false;
   loadedSongId = '';
   stopAudio();
-  const el = preloadEl.value;
-  if (el) {
-    try {
-      el.pause();
-      el.removeAttribute('src');
-      el.load();
-    } catch {
-      /* ignore */
-    }
-  }
 }
 
 // ---------- 入口：创建 / 加入 / 邀请 ----------
@@ -1206,16 +1277,6 @@ onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown);
   document.removeEventListener('visibilitychange', onVisibilityChange);
   stopAudio();
-  const preload = preloadEl.value;
-  if (preload) {
-    try {
-      preload.pause();
-      preload.removeAttribute('src');
-      preload.load();
-    } catch {
-      /* ignore */
-    }
-  }
 });
 
 function localStorageFix(): void {
@@ -1236,9 +1297,11 @@ function localStorageFix(): void {
       @loadedmetadata="onAudioReady"
       @canplay="onAudioReady"
       @play="onAudioPlay"
+      @playing="onAudioPlaying"
+      @waiting="onAudioWaiting"
+      @stalled="onAudioWaiting"
       @error="onAudioError"
     ></audio>
-    <audio ref="preloadEl" class="ng-audio" preload="auto" muted></audio>
 
     <!-- ======================= 入口：创建 / 邀请码 / 邀请 ======================= -->
     <template v-if="!room">
@@ -1391,11 +1454,11 @@ function localStorageFix(): void {
             <div class="ng-now">
               <div class="ng-now-top">
                 <span class="ng-now-label">
-                  <i class="ng-eq" :class="{ on: Boolean(current) && !audioBlocked && audioState !== 'error' && audioState !== 'paused' }"><i></i><i></i><i></i><i></i></i>
-                  {{ current ? (audioBlocked ? '等待开启声音' : '正在播放') : '等待点歌' }}
+                  <i class="ng-eq" :class="{ on: Boolean(current) && !audioBlocked && audioState === 'playing' }"><i></i><i></i><i></i><i></i></i>
+                  {{ current ? (audioBlocked ? '等待开启声音' : audioState === 'buffering' || audioState === 'loading' ? '缓冲中…' : audioState === 'error' ? '播放异常' : '正在播放') : '等待点歌' }}
                 </span>
                 <span v-if="currentSongSource" class="ng-src-tag" :class="{ builtin: currentSongSource === 'builtin' }">{{ currentSongSource === 'netease' ? '网易云' : '奶歌精选' }}</span>
-                <span v-if="current && currentMeta" class="ng-now-badge" :class="audioState">{{ audioState === 'playing' ? '已同步' : audioState === 'loading' ? '缓冲中' : audioState === 'error' ? '播放异常' : audioBlocked ? '待开启声音' : '同步中' }}</span>
+                <span v-if="current && currentMeta" class="ng-now-badge" :class="audioState">{{ audioState === 'playing' ? '已同步' : audioState === 'buffering' || audioState === 'loading' ? '缓冲中' : audioState === 'error' ? '播放异常' : audioBlocked ? '待开启声音' : '同步中' }}</span>
               </div>
               <template v-if="currentMeta">
                 <h2 class="ng-now-title">{{ currentMeta.title }}</h2>

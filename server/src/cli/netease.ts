@@ -21,11 +21,12 @@ const qrcode = require('qrcode-terminal') as {
 const argv = process.argv.slice(2);
 const command = argv[0] || 'status';
 
-const HELP = `奶歌 · 网易云音乐开放平台账号（可选，用于解锁会员曲目）
+const HELP = `奶歌 · 网易云音乐开放平台账号（必须扫码登录后才能搜歌 / 取播放地址 / 取歌词）
 
   npm run netease -- login
       终端打印二维码，用网易云音乐 App 扫码确认登录（绑定到本机 server/storage/netease-auth.json）。
-      登录会员账号后，其会员曲目可通过官方接口解锁播放。
+      个人「云音乐-CLI版」应用的搜索、播放地址、歌词接口都要求登录用户令牌；登录黑胶会员账号后可解锁会员曲目。
+      登录有效期约 1 天，到期前会自动用 refreshToken（约 20 天有效）续期；超过 20 天没用则需要重新扫码。
 
   npm run netease -- status
       查看凭证是否配置、当前登录昵称与 VIP 状态。
@@ -34,18 +35,18 @@ const HELP = `奶歌 · 网易云音乐开放平台账号（可选，用于解�
       用 refreshToken 刷新登录状态并同步昵称/VIP。
 
   npm run netease -- logout
-      退出网易云账号（删除本地令牌文件，恢复匿名访问）。
+      退出网易云账号（删除本地令牌文件）。
 
 凭证（AppID / AppSecret / PrivateKey）从 server/.env 读取：
   NETEASE_APP_ID=...
   NETEASE_APP_SECRET=...
-  NETEASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\\n...\\n-----END PRIVATE KEY-----"
+  NETEASE_PRIVATE_KEY=控制台 PrivateKey 的单行 Base64（PKCS8）
 `;
 
 function describeBrief(brief = getNeteaseAccountBrief()): string {
   const lines: string[] = [];
   lines.push(`凭证配置：${brief.hasCredentials ? '已配置' : '未配置（请在 server/.env 填写 NETEASE_APP_ID / NETEASE_APP_SECRET / NETEASE_PRIVATE_KEY）'}`);
-  lines.push(`登录状态：${brief.loggedIn ? `已登录 ${brief.nickname || '（未知昵称）'}` : '未登录（使用匿名令牌，仅能播放免费曲目）'}`);
+  lines.push(`登录状态：${brief.loggedIn ? `已登录 ${brief.nickname || '（未知昵称）'}` : '未登录（请运行 npm run netease -- login 用网易云 App 扫码登录，否则无法搜歌与播放）'}`);
   if (brief.loggedIn) {
     lines.push(`会员状态：${brief.vipActive ? `VIP 生效（等级 ${brief.vipLevel}）` : '非会员 / 未检测到会员权益'}`);
     if (brief.expiresAt) lines.push(`登录到期：${new Date(brief.expiresAt).toLocaleString()}`);

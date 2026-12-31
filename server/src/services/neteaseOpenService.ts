@@ -4,11 +4,12 @@ import https from 'node:https';
 import path from 'node:path';
 import { SERVER_ROOT } from '../config.js';
 
-// 网易云音乐开放平台官方接口（个人/厂商应用同一套 OpenAPI）：
+// 网易云音乐开放平台官方接口（个人 / 云音乐-CLI 版应用同一套 OpenAPI）：
 // - 域名 openncm.music.163.com（与官方 CLI @music163/ncm-cli 一致），POST JSON
 // - 公共参数 appId / signType=RSA_SHA256 / timestamp / device / bizContent（+ accessToken）
 // - sign = Base64(RSA-SHA256(按 key ASCII 升序拼接的 k=v&... 字符串))，用控制台 PrivateKey 签名
-// - 匿名 accessToken 可搜歌 / 取免费曲目播放地址 / 取歌词；扫码登录后的用户 accessToken 可解锁其会员权益
+// - 个人「云音乐-CLI版」应用：匿名 accessToken 只能拿登录二维码；搜索(v3) / 歌词(v2) / 歌曲详情(v2 带 withUrl 取播放地址) /
+//   用户信息(v2) 都必须带扫码登录后的用户 accessToken（匿名调用返回 301），旧的 search v2 与 playurl v2 未授权（返回 300）
 // 凭证只从 server/.env 读取（NETEASE_APP_ID / NETEASE_APP_SECRET / NETEASE_PRIVATE_KEY），绝不写进代码或日志。
 
 const API_HOST = 'https://openncm.music.163.com';
@@ -529,10 +530,11 @@ export async function fetchOfficialSearch(
   limit = 30,
   offset = 0,
 ): Promise<{ records: OfficialSongRecord[]; recordCount: number }> {
+  // 个人 / 云音乐-CLI 版应用授权的是新版搜索接口（v3），且必须带登录用户令牌（匿名令牌会返回 301）
   const res = await callApi<{ records?: OfficialSongRecord[]; recordCount?: number }>(
-    '/openapi/music/basic/search/song/get/v2',
-    { keyword, limit, offset },
-    { timeoutMs: 7000 },
+    '/openapi/music/basic/search/song/get/v3',
+    { keyword, limit, offset, qualityFlag: 'true' },
+    { auth: 'user', timeoutMs: 8000 },
   );
   ensureEnvelopeOk(res, '搜索歌曲');
   const data = res.data || {};
@@ -554,36 +556,30 @@ export interface OfficialPlayUrl {
 }
 
 export async function fetchOfficialPlayUrl(songId: string, bitrate = 128): Promise<OfficialPlayUrl> {
+  // 云音乐-CLI 版应用未授权旧接口 song/playurl/get/v2；新版 song/detail/get/v2 带 withUrl:true 即可拿到播放地址
   const res = await callApi<Record<string, unknown>>(
-    '/openapi/music/basic/song/playurl/get/v2',
-    { songId, bitrate },
-    { timeoutMs: 6500 },
+    '/openapi/music/basic/song/detail/get/v2',
+    { songId, withUrl: 'true', bitrate },
+    { auth: 'user', timeoutMs: 8000 },
   );
   const code = envelopeCode(res);
   if (code !== 200) ensureEnvelopeOk(res, '获取播放地址');
-  const subCode = String(res.subCode ?? '');
   const data = (res.data || {}) as Record<string, unknown>;
-  const rawUrl = String(data.url || '').trim();
-  if (subCode !== '200' || !rawUrl) {
-    if (subCode === '10004') {
-      throw new NeteaseOpenError(
-        'vip',
-        200,
-        subCode,
-        '这首歌是 VIP / 付费歌曲，当前网易云账号无法在线播放；换一首试试，或在服务器终端扫码登录黑胶会员账号。',
-      );
-    }
-    if (subCode === '10003') {
-      throw new NeteaseOpenError('copyright', 200, subCode, '这首歌因版权限制暂不支持在线播放，换一首试试。');
-    }
-    if (subCode === '10002') {
-      throw new NeteaseOpenError('upstream', 200, subCode, '网易云版权服务繁忙，请稍后重试。');
-    }
-    throw new NeteaseOpenError('upstream', 200, subCode || null, '这首歌暂时无法获取播放地址，换一首试试。');
+  const rawUrl = String(data.playUrl || '').trim();
+  if (!rawUrl) {
+    const vipFlag = data.vipFlag === true;
+    throw new NeteaseOpenError(
+      vipFlag ? 'vip' : 'copyright',
+      200,
+      null,
+      vipFlag
+        ? '这首歌是 VIP / 付费歌曲，当前网易云账号无法在线播放；换一首试试，或在服务器终端扫码登录黑胶会员账号。'
+        : '这首歌暂时没有可播放的音源（可能受版权限制或已下架），换一首试试。',
+    );
   }
   const trialRaw = data.freeTrail as { start?: unknown; end?: unknown } | null | undefined;
   let trial: { start: number; end: number } | null = null;
-  if (trialRaw && typeof trialRaw === 'object') {
+  if (data.freeTrailFlag === true && trialRaw && typeof trialRaw === 'object') {
     const start = Number(trialRaw.start || 0);
     const end = Number(trialRaw.end || 0);
     if (Number.isFinite(start) && Number.isFinite(end) && end > start) trial = { start, end };
@@ -593,7 +589,7 @@ export async function fetchOfficialPlayUrl(songId: string, bitrate = 128): Promi
   return {
     url: rawUrl.replace(/^http:\/\//, 'https://'),
     br: Number(data.br || 0),
-    size: Number(data.size || 0),
+    size: Number(data.songSize || 0),
     level: String(data.level || ''),
     durationMs: Number(data.duration || 0),
     expiresAt,
@@ -612,7 +608,7 @@ export async function fetchOfficialLyric(songId: string): Promise<OfficialLyric>
   const res = await callApi<{ lyric?: string; transLyric?: string; noLyric?: boolean }>(
     '/openapi/music/basic/song/lyric/get/v2',
     { songId },
-    { timeoutMs: 6000 },
+    { auth: 'user', timeoutMs: 7000 },
   );
   ensureEnvelopeOk(res, '获取歌词');
   const data = res.data || {};

@@ -91,7 +91,7 @@ bash /opt/naijia-world/scripts/deploy-server.sh
 - 控制台**防火墙**要放行入方向 TCP 22、80、443（不要放行 3306）。
 - 常用运维：`systemctl status naijia-world`、`journalctl -u naijia-world -f`、`systemctl restart naijia-world`。
 - 手动步骤等价于：装 Node 22 + MySQL 8、建库、写 `server/.env`（`DATABASE_URL`、`SESSION_SECRET`、`HOST=127.0.0.1`、`PORT=4173`，以及奶歌在线曲库需要的 `NETEASE_APP_ID`、`NETEASE_APP_SECRET`、`NETEASE_PRIVATE_KEY`）、`npm ci && npm run build && npm run db:push`、systemd/pm2 守护 `npm start`、Nginx 反代（SSE 关缓冲）并 certbot 申请证书。
-- 奶歌在线曲库（网易云音乐开放平台）：在 `server/.env` 追加 `NETEASE_APP_ID` / `NETEASE_APP_SECRET` / `NETEASE_PRIVATE_KEY`，并在开放平台控制台为应用申请「搜索歌曲」「获取歌曲播放地址」「获取歌词」「获取用户信息」等接口权限（未授权时接口返回 `300 应用未授权当前接口`）；改完 `.env` 后 `systemctl restart naijia-world`。可选：服务器终端 `cd /opt/naijia-world && npm run netease -- login` 扫码登录网易云（黑胶会员）账号，会员曲目才可能播放；`npm run netease -- status` 查看状态，令牌保存在 `/opt/naijia-world/server/storage/netease-auth.json`。
+- 奶歌在线曲库（网易云音乐开放平台）：在 `server/.env` 追加 `NETEASE_APP_ID` / `NETEASE_APP_SECRET` / `NETEASE_PRIVATE_KEY` 后 `systemctl restart naijia-world`。个人入驻默认拿到「云音乐-CLI版」应用（控制台没有单独的接口权限申请页），它的搜索 / 播放地址 / 歌词接口都要求登录用户令牌，所以**必须**在服务器终端 `cd /opt/naijia-world && npm run netease -- login` 用网易云 App 扫码登录；登录黑胶会员账号才能播会员曲目。令牌保存在 `/opt/naijia-world/server/storage/netease-auth.json`（0600，accessToken 约 1 天、自动用 refreshToken 续期，约 20 天不用需重新扫码）；`npm run netease -- status` 查看状态。也可把本机已登录的 `server/storage/netease-auth.json` 安全复制到服务器同路径（`chown naijia:naijia`、`chmod 600`）后重启服务。
 
 ## 五、上线前检查
 

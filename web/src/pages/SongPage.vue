@@ -1313,6 +1313,11 @@ watch(searchQuery, (value) => {
     searchResults.value = [];
     return;
   }
+  // 本地已缓存（点歌面板预取过/30 分钟内搜过）：不等防抖，立即出结果
+  if (readSearchClientCache(query)) {
+    void runSearch(query);
+    return;
+  }
   searchTimer = window.setTimeout(() => {
     void runSearch(query);
   }, SEARCH_DEBOUNCE_MS);

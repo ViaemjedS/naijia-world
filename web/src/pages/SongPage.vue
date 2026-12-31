@@ -121,6 +121,8 @@ interface SearchItem {
   icon: string;
   tags: string[];
   playable: boolean;
+  vipOnly?: boolean;
+  versionTag?: string;
 }
 interface FriendItem {
   id: string;
@@ -144,7 +146,7 @@ function sourceLabel(source?: string): string {
   return SOURCE_LABELS[source || ''] || '';
 }
 
-const HOT_TERMS = ['起风了', '晴天', '稻香', '告白气球', '海阔天空', '孤勇者', '兰亭序', '青花瓷'];
+const HOT_TERMS = ['起风了', '海阔天空', '后来', '光年之外', '小美满', '孤勇者', '周深', '林俊杰'];
 const DEFAULT_PALETTE: Palette = { bg: '#ffe3cf', accent: '#df7a4f', ink: '#522817', soft: '#fff4ec' };
 const MAX_CHAT = 120;
 
@@ -1759,7 +1761,7 @@ function localStorageFix(): void {
                 <div v-for="item in searchResults" :key="item.id" class="ng-song-row">
                   <SongCover :song="item" :size="44" />
                   <div class="ng-song-meta">
-                    <strong class="ng-song-title"><span>{{ item.title }}</span><i class="ng-src-chip" :class="item.source">{{ sourceLabel(item.source) }}</i><i v-if="!item.playable" class="ng-vip-chip">VIP</i></strong>
+                    <strong class="ng-song-title"><span>{{ item.title }}</span><i v-if="item.versionTag" class="ng-ver-chip" :class="{ original: item.versionTag === '原唱' }">{{ item.versionTag }}</i><i v-if="item.vipOnly" class="ng-vip-chip">VIP</i><i v-if="!item.playable" class="ng-ver-chip muted">无音源</i></strong>
                     <span>{{ item.artist }}<em v-if="item.album"> · {{ item.album }}</em></span>
                   </div>
                   <span class="ng-song-dur">{{ formatDuration(item.durationMs) }}</span>
@@ -1767,8 +1769,8 @@ function localStorageFix(): void {
                     type="button"
                     class="ng-add-btn"
                     :class="{ queued: isInQueue(item.id), disabled: !item.playable }"
-                    :disabled="isInQueue(item.id) || queueingId === item.id"
-                    :title="!item.playable ? '网易云标注为 VIP / 付费曲目，需服务端登录会员账号后才能播放' : ''"
+                    :disabled="isInQueue(item.id) || queueingId === item.id || !item.playable"
+                    :title="!item.playable ? '网易云暂无该版本的可播音源（可能受版权限制），换一首试试' : ''"
                     @click="queueTrack(item.id, item.title)"
                   >{{ queueingId === item.id ? '…' : isInQueue(item.id) ? (current?.songId === item.id ? '播放中' : '已点') : '点歌' }}</button>
                 </div>
@@ -1785,7 +1787,7 @@ function localStorageFix(): void {
                   <button v-for="term in HOT_TERMS" :key="term" type="button" @click="quickSearch(term)">{{ term }}</button>
                 </div>
                 <p class="ng-lib-note">
-                  曲库来自网易云音乐官方开放平台，仅供在线试听。
+                  曲库来自网易云音乐官方开放平台，仅供在线试听；列表已把原唱排在前面，并标注「原唱 / 翻唱 / Live」等版本。个别歌手的原版未在网易云上线时（例如周杰伦）只能搜到翻唱，可试试「歌手 + 歌名」。
                   <template v-if="account && account.loggedIn">已登录「{{ account.nickname }}」{{ account.vipActive ? '· 会员曲目可播' : '· 非会员仅可播免费曲目' }}。</template>
                   <template v-else>标 VIP 的曲目需服务端登录会员账号后才能播放。</template>
                 </p>

@@ -22,7 +22,8 @@ const LYRIC_TTL_MS = 6 * 60 * 60 * 1000;
 const MAX_SUMMARIES = 1500;
 const MAX_SEARCH_CACHE = 80;
 const MAX_LYRIC_CACHE = 400;
-const SEARCH_LIMIT = 30;
+const SEARCH_FETCH_LIMIT = 100;
+const SEARCH_RESULT_LIMIT = 30;
 
 const PALETTES: SongPalette[] = [
   { bg: '#ffd9c0', accent: '#e07a4f', ink: '#5a2a18', soft: '#fff3ea' },
@@ -46,6 +47,8 @@ export interface MusicSummary {
   playable: boolean;
   /** 平台标记为 VIP / 付费曲目（当前账号无会员权益时需要会员账号才能播） */
   vipOnly: boolean;
+  /** 版本标签：原唱 / 翻唱 / Live / 伴奏 / 纯音乐 / DJ / 片段（网易云 originCoverType + 标题关键词推断） */
+  versionTag?: string;
   palette: SongPalette;
   icon: string;
   tags: string[];
@@ -121,6 +124,160 @@ export function getRememberedMusicSummary(songId: string): MusicSummary | null {
   return entry.item;
 }
 
+/** 归一化搜索文本：小写、全角转半角、去掉空白与常见标点（保留汉字 / 字母 / 数字）。 */
+function normalizeMatchText(value: string): string {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[\uff01-\uff5e]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+    .replace(/[\s\-—_·.,，。、!！?？'"“”‘’【】\[\]「」『』《》<>:：;；/\\]/g, '');
+}
+
+/** 去掉标题里的括号补充说明（如「(Live)」「（伴奏）」「(DJ版)」），用于判断歌名是否精确命中。 */
+function coreTitleText(value: string): string {
+  return normalizeMatchText(
+    String(value || '')
+      .replace(/[（(\[【][^）)\]】]*[）)\]】]/g, ' ')
+      .trim(),
+  );
+}
+
+interface VersionInfo {
+  tag: string;
+  penalty: number;
+  /** 标题 / 专辑 / 歌手名里出现了版本关键词（伴奏、Live、XX版、DJ 等） */
+  hasVersionMarker: boolean;
+}
+
+/** 根据网易云 originCoverType 与标题 / 专辑 / 歌手名中的版本关键词判断版本，并给出排序惩罚分。 */
+function detectVersionInfo(title: string, album: string, artist: string, originCoverType?: number): VersionInfo {
+  const text = `${title} ${album}`;
+  const artistText = String(artist || '');
+  const brackets = (title.match(/[（(\[【][^）)\]】]*[）)\]】]/g) || []).join(' ');
+  let tag = '';
+  let penalty = 0;
+  let hasVersionMarker = false;
+
+  const apply = (hit: boolean, ruleTag: string, rulePenalty: number) => {
+    if (!hit) return;
+    hasVersionMarker = true;
+    penalty += rulePenalty;
+    if (!tag) tag = ruleTag;
+  };
+  apply(/伴奏|伴唱|消音|karaoke|instrumental/i.test(text), '伴奏', 50);
+  apply(/纯音乐|钢琴|吉他|小提琴|弦乐|指弹|口琴|八音盒|尤克里里|演奏|piano|guitar|ukulele|music\s*box/i.test(text), '纯音乐', 45);
+  apply(/dj|remix|电音|串烧|蹦迪|舞曲|慢摇/i.test(text) || /dj|remix/i.test(artistText), 'DJ', 45);
+  apply(/片段|铃声|试听|间奏|前奏|高潮|副歌|裁剪/i.test(text), '片段', 65);
+  apply(
+    /翻唱|cover|翻自|改编|重制|合唱版|女生版|女声版|男声版|童声版|烟嗓版|蓝调|温柔版|释怀版|深情版|加速版|降调版|升调版|0\.8x|1\.2x|8d/i.test(text) ||
+      /翻唱|cover/i.test(artistText),
+    '翻唱',
+    40,
+  );
+  apply(/live|现场|演唱会|音乐会/i.test(text), 'Live', 20);
+  apply(/acoustic|unplugged/i.test(text), '改编', 15);
+  // 括号里带「版 / 语种 / version」等改编说明（如 卓玛藏语版、赤旗版、小朋友版、粤语），但「原版 / 原唱版 / 正式版 / 完整版」不算翻唱
+  if (
+    brackets &&
+    /(?:版|ver\.?|version|粤语|闽南语|国语|方言|改编)/i.test(brackets) &&
+    !/原版|原唱版|正式版|完整版|标准版|原曲/i.test(brackets)
+  ) {
+    apply(true, '翻唱', 25);
+  }
+
+  const coverType = Number(originCoverType);
+  if (!tag) {
+    if (coverType === 1) tag = '原唱';
+    else if (coverType === 2 || coverType === 3) tag = '翻唱';
+  }
+  return { tag, penalty, hasVersionMarker };
+}
+
+/**
+ * 对官方搜索结果重排（原版优先、可播优先）：
+ * 1. 过滤歌名 / 歌手 / 专辑都不含搜索词的结果（官方结果常夹带无关歌）；
+ * 2. 可播放的排前面，同组内原唱（originCoverType=1 且无版本后缀）最前，叠加大标题 / 歌手精确命中、完整时长的加分；
+ * 3. 伴奏 / 纯音乐 / DJ / Live / 翻唱 / 片段等版本词和过短时长扣分，排到后面；
+ * 4. 同名同歌手同版本类型只保留分数最高的一条（避免同一原唱被多张精选集刷屏），同分保持官方原始顺序。
+ */
+function rankOfficialSearch(query: string, items: { record: OfficialSongRecord; item: MusicSummary }[]): { record: OfficialSongRecord; item: MusicSummary }[] {
+  const normQuery = normalizeMatchText(query);
+  const tokens = query.split(/\s+/).map(normalizeMatchText).filter(Boolean);
+  if (!normQuery) return items;
+
+  const scored: { record: OfficialSongRecord; item: MusicSummary; score: number; index: number }[] = [];
+  items.forEach((entry, index) => {
+    const { record, item } = entry;
+    const title = item.title;
+    const album = item.album;
+    const normTitle = normalizeMatchText(title);
+    const core = coreTitleText(title);
+    const artists = item.artist
+      .split('/')
+      .map((name) => normalizeMatchText(name))
+      .filter(Boolean);
+    const normAlbum = normalizeMatchText(album);
+    const hit = (token: string) =>
+      normTitle.includes(token) || core.includes(token) || artists.some((name) => name.includes(token)) || normAlbum.includes(token);
+
+    if (tokens.length && !tokens.some(hit)) return;
+
+    let score = 0;
+    if (core === normQuery) score += 60;
+    else if (normTitle.includes(normQuery) || core.includes(normQuery)) score += 40;
+    if (tokens.length) {
+      const matched = tokens.filter(hit).length;
+      if (matched === tokens.length) score += 25;
+      else if (matched > 0) score += 10;
+    }
+    // 搜歌手名、或「歌手 歌名」时，让该歌手自己的版本排前面（2 字词只认歌手名完全相等，避免「成都」命中「成都集团」）
+    const artistMatched = artists.some(
+      (name) => name && (name === normQuery || normQuery.includes(name) || (normQuery.length >= 3 && name.includes(normQuery))),
+    );
+    if (artistMatched) score += 50;
+
+    const version = detectVersionInfo(title, album, item.artist, record.originCoverType);
+    const coverType = Number(record.originCoverType);
+    if (!item.playable) {
+      // 网易云标注为不可播（无版权 / 需要会员且无试听）：只保留官方靠前的原唱条目作为提示，其余无音源翻唱不进列表；
+      // 搜「歌手 歌名」时该歌手的原唱条目不受官方名次限制（如周杰伦《晴天》这类灰歌占位条目）。
+      if (coverType !== 1 || version.hasVersionMarker || (index > 8 && !artistMatched)) return;
+    }
+    if (coverType === 1 && !version.hasVersionMarker) score += 100;
+    else if (coverType === 1) score += 20; // 带 Live / 伴奏 / XX版 后缀的「原唱」不算正版原唱
+    else score -= 25; // 未知（0）与翻唱（2/3）：没有原唱标记，交给官方原始顺序与版本分决定
+    if (coverType === 3) score -= 15;
+    score -= version.penalty;
+
+    if (item.playable) score += 10;
+    else score -= 15;
+
+    const seconds = item.durationMs / 1000;
+    if (seconds < 45) return; // 试听 / 铃声 / 片段，不进列表
+    if (seconds >= 120) score += 10;
+    else if (seconds >= 60) score -= 15;
+    else score -= 45;
+
+    // 官方原始排序本身带热度权重：同条件下官方靠前的优先（原唱 / 热门版本通常在官方前几名）
+    score -= Math.min(index, 80) * 1.5;
+
+    scored.push({ ...entry, score, index });
+  });
+
+  scored.sort((a, b) => b.score - a.score || a.index - b.index);
+
+  const seen = new Set<string>();
+  const ranked: { record: OfficialSongRecord; item: MusicSummary }[] = [];
+  for (const entry of scored) {
+    const { item } = entry;
+    const artistKey = normalizeMatchText(item.artist.split('/')[0] || item.artist);
+    const dedupeKey = `${coreTitleText(item.title)}|${artistKey}|${item.versionTag || ''}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    ranked.push({ record: entry.record, item: entry.item });
+  }
+  return ranked;
+}
+
 function mapOfficialRecord(record: OfficialSongRecord): MusicSummary | null {
   const rawId = String(record.id || '').trim();
   if (!/^[0-9A-Za-z]{16,64}$/.test(rawId)) return null;
@@ -138,6 +295,7 @@ function mapOfficialRecord(record: OfficialSongRecord): MusicSummary | null {
   const id = `ne_${rawId}`;
   const hash = stableHash(id);
   const vipOnly = Boolean(record.vipFlag || record.vipPlayFlag || record.payPlayFlag);
+  const version = detectVersionInfo(title, album, artist, record.originCoverType);
   return {
     id,
     source: 'netease',
@@ -149,6 +307,7 @@ function mapOfficialRecord(record: OfficialSongRecord): MusicSummary | null {
     coverUrl,
     playable: record.playFlag !== false,
     vipOnly,
+    versionTag: version.tag || undefined,
     palette: PALETTES[hash % PALETTES.length],
     icon: PICK_ICONS[(hash >>> 3) % PICK_ICONS.length],
     tags: ['网易云'],
@@ -177,14 +336,17 @@ export async function searchAllSongs(rawQuery: unknown): Promise<MusicSummary[]>
   const cached = searchCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < SEARCH_TTL_MS) return cached.items;
   try {
-    const { records } = await fetchOfficialSearch(query, SEARCH_LIMIT, 0);
-    const items: MusicSummary[] = [];
+    // 多取一些候选再本地重排（原唱 / 完整版优先，翻唱与片段靠后），避免官方默认排序把翻唱堆在最前面
+    const { records } = await fetchOfficialSearch(query, SEARCH_FETCH_LIMIT, 0);
+    const mapped: { record: OfficialSongRecord; item: MusicSummary }[] = [];
     for (const record of records) {
       const item = mapOfficialRecord(record);
-      if (!item) continue;
-      rememberSummary(item);
-      items.push(item);
+      if (item) mapped.push({ record, item });
     }
+    const items = rankOfficialSearch(query, mapped)
+      .slice(0, SEARCH_RESULT_LIMIT)
+      .map(({ item }) => item);
+    for (const item of items) rememberSummary(item);
     searchCache.delete(cacheKey);
     searchCache.set(cacheKey, { ts: Date.now(), items });
     if (searchCache.size > MAX_SEARCH_CACHE) {

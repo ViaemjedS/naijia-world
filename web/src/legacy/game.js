@@ -291,6 +291,7 @@ function switchScreen() {
   $('#lobbyScreen').classList.toggle('hidden', state.screen !== 'lobby');
   $('#gameScreen').classList.toggle('hidden', state.screen !== 'game');
   document.body.classList.toggle('gj-lobby', state.screen === 'lobby');
+  document.body.classList.toggle('gj-game', state.screen === 'game');
   // 只有真正切换屏幕且当前已滚动时才重置滚动（读缓存值，不触发强制布局；
   // scroll 被动监听已覆盖用户滚动与刷新后的滚动恢复，无需兜底读取）
   if (lastScreenName !== state.screen && cachedScrollY > 0) {

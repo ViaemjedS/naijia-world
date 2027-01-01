@@ -427,6 +427,15 @@ export const useChatStore = defineStore('chat', () => {
     source.addEventListener('presence', onPresenceEvent as EventListener);
     source.addEventListener('message', onMessageEvent as EventListener);
     source.addEventListener('read', onReadEvent as EventListener);
+    source.addEventListener('game-invite', (raw: Event) => {
+      // 奶家争霸房间邀请：转交给游戏页（首页会显示「加入房间」并弹提示）
+      try {
+        const detail = JSON.parse((raw as MessageEvent).data);
+        window.dispatchEvent(new CustomEvent('nj-game-invite', { detail }));
+      } catch {
+        /* ignore malformed payload */
+      }
+    });
   }
 
   async function init(userId: string): Promise<void> {

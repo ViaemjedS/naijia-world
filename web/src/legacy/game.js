@@ -46,6 +46,7 @@ const state = {
   lobbyChatDraft: '', lobbyChatFocused: false, leaving: false,
   drawerOpen: false,
   mapLabels: window.innerWidth > 860, showProposals: false, showDraft: false,
+  invites: [], inviteModalOpen: false, inviteSelection: [], friends: [], friendsLoading: false,
 };
 
 const mapPan = {
@@ -165,6 +166,10 @@ function setModal(html, name = 'generic') {
 
 function closeModal({ fromButton = false } = {}) {
   if (state.modalName === 'result' && fromButton) state.resultDismissed = true;
+  if (state.inviteModalOpen) {
+    state.inviteModalOpen = false;
+    state.inviteSelection = [];
+  }
   $('#modalRoot').innerHTML = '';
   state.modalName = null;
 }
@@ -248,7 +253,7 @@ function applyServerState(data) {
   state.game = data.game;
   state.name = data.room.members?.find((m) => m.id === state.viewerId)?.name || state.name;
   connectEvents(state.room.id);
-  if (state.modalName && state.modalName !== 'result') closeModal();
+  if (state.modalName && state.modalName !== 'result' && state.modalName !== 'game-invite') closeModal();
 
   if (state.room.status === 'lobby' || !state.game) {
     if (wasScreen !== 'lobby') {
@@ -300,6 +305,8 @@ function updateDrawerUI() {
   if (screen) screen.classList.toggle('drawer-open', Boolean(state.drawerOpen));
   const title = $('#drawerTitle');
   if (title) title.textContent = DRAWER_TITLES[state.activeTab] || '指挥';
+  // 抽屉开合会改变地图可见区域（手机端抽屉盖在底部），重新居中当前据点，避免被抽屉挡住
+  if (state.screen === 'game' && state.game && !state.modalName) renderMap();
 }
 
 function connectEvents(roomId) {
@@ -387,6 +394,116 @@ function renderHome() {
   const queryRoom = new URLSearchParams(location.search).get('room');
   if (queryRoom) $('#joinCode').value = queryRoom.toUpperCase().slice(0, 5);
   updateHomeCountUI();
+  renderHomeInvites();
+  void loadGameInvites();
+}
+
+// ---------- 奶家世界好友邀请 ----------
+function renderHomeInvites() {
+  const box = $('#gameInvites');
+  if (!box) return;
+  const invites = state.invites || [];
+  if (!invites.length) {
+    box.innerHTML = '';
+    return;
+  }
+  box.innerHTML = `<div class="gi-panel">
+    <div class="gi-head"><strong>${ic('linked-rings')} 好友邀请</strong><span>${invites.length} 条 · 10 分钟内有效</span></div>
+    <div class="gi-list">
+      ${invites.map((inv) => `<div class="gi-item">
+        <div class="gi-info"><b>${esc(inv.from?.nickname || '领主')}</b> 邀请你加入房间 <em>${esc(inv.code)}</em><small>${inv.memberCount}/${inv.maxPlayers} 人${inv.aiFill ? ' · 可 AI 补位' : ''}</small></div>
+        <div class="gi-actions">
+          <button type="button" class="primary-btn gi-btn" data-action="accept-game-invite" data-code="${esc(inv.code)}" data-id="${esc(inv.id)}">加入房间</button>
+          <button type="button" class="ghost-btn gi-btn" data-action="dismiss-game-invite" data-id="${esc(inv.id)}">忽略</button>
+        </div>
+      </div>`).join('')}
+    </div>
+  </div>`;
+}
+
+async function loadGameInvites({ notify = true } = {}) {
+  let data;
+  try {
+    data = await api('/api/rooms/invites');
+  } catch {
+    return;
+  }
+  const list = Array.isArray(data?.invites) ? data.invites : [];
+  const known = new Set((state.invites || []).map((inv) => inv.id));
+  const fresh = list.filter((inv) => !known.has(inv.id));
+  state.invites = list;
+  if (state.screen === 'home') renderHomeInvites();
+  if (notify && fresh.length && state.screen !== 'home') {
+    showToast(`${fresh[0].from?.nickname || '好友'} 邀请你加入奶家争霸房间 ${fresh[0].code}`, 'success');
+  }
+}
+
+async function dismissGameInvite(id) {
+  if (!id) return;
+  try {
+    await api(`/api/rooms/invites/${encodeURIComponent(id)}/dismiss`, {});
+  } catch { /* 忽略失败，本地仍移除 */ }
+  state.invites = (state.invites || []).filter((inv) => inv.id !== id);
+  if (state.screen === 'home') renderHomeInvites();
+}
+
+async function loadFriendsForInvite() {
+  if (state.friendsLoading) return;
+  state.friendsLoading = true;
+  renderInviteModal();
+  try {
+    const data = await api('/api/social/snapshot');
+    state.friends = Array.isArray(data?.friends) ? data.friends : [];
+  } catch (error) {
+    showToast(error.message || '读取好友列表失败。', 'error');
+  } finally {
+    state.friendsLoading = false;
+  }
+  renderInviteModal();
+}
+
+async function openInviteModal() {
+  if (!state.room || state.room.status !== 'lobby') {
+    showToast('只有准备阶段的大厅可以邀请好友。', 'error');
+    return;
+  }
+  state.inviteModalOpen = true;
+  state.inviteSelection = [];
+  renderInviteModal();
+  if (!state.friends.length) await loadFriendsForInvite();
+}
+
+function renderInviteModal() {
+  if (!state.inviteModalOpen || !state.room) return;
+  const room = state.room;
+  const friends = state.friends || [];
+  const rows = state.friendsLoading
+    ? '<div class="gi-empty">正在读取好友…</div>'
+    : !friends.length
+      ? '<div class="gi-empty">还没有好友。先去奶家世界聊天页加好友，或把房间码 / 邀请链接发给朋友。</div>'
+      : friends.map((friend) => {
+          const checked = state.inviteSelection.includes(friend.id);
+          const name = friend.nickname || friend.username || '领主';
+          const roomFull = room.members.length >= room.maxPlayers;
+          return `<button type="button" class="gi-friend-row ${checked ? 'selected' : ''}" data-action="toggle-invite-friend" data-friend="${esc(friend.id)}" ${roomFull ? 'disabled' : ''}>
+            <span class="gi-friend-avatar">${esc(String(name).slice(0, 1))}</span>
+            <span class="gi-friend-name">${esc(name)}</span>
+            <span class="gi-friend-state">${checked ? '已选择' : '选择'}</span>
+          </button>`;
+        }).join('');
+  const roomFull = room.members.length >= room.maxPlayers;
+  const selected = state.inviteSelection.length;
+  setModal(`<div class="modal-card gi-modal" role="dialog" aria-modal="true" aria-label="邀请好友">
+    <div class="modal-head"><div><h2>${ic('linked-rings')} 邀请好友进房</h2><p>好友会收到实时邀请，在奶家争霸首页一点就能加入房间 <b>${esc(room.id)}</b>；10 分钟内有效。</p></div><button class="modal-close" data-action="close-modal">×</button></div>
+    <div class="modal-body">
+      ${roomFull ? '<div class="gi-empty">房间已坐满，无法再邀请。可以先清出空位或等好友离开。</div>' : ''}
+      <div class="gi-friend-list">${rows}</div>
+      <div class="modal-actions">
+        <button type="button" class="ghost-btn" data-action="close-modal">取消</button>
+        <button type="button" class="primary-btn" data-action="send-room-invites" ${!selected || state.netBusy ? 'disabled' : ''}>发送邀请${selected ? `（${selected}）` : ''}</button>
+      </div>
+    </div>
+  </div>`, 'game-invite');
 }
 
 function updateHomeCountUI() {
@@ -571,6 +688,7 @@ function renderLobby() {
       <div class="lobby-bottom">
         <div class="lobby-note">${note}</div>
         <div class="lobby-actions">
+          <button type="button" class="ghost-btn" data-action="open-invite-modal">${ic('linked-rings')} 邀请好友</button>
           <button type="button" class="ghost-btn" data-action="copy-invite-link">${ic('linked-rings')} 复制邀请链接</button>
           ${isHost ? `<button type="button" class="primary-btn" data-action="start-game" ${readyToStart ? '' : 'disabled'}>${ic('crossed-swords')} ${room.aiFill ? '开始对局' : '开始联机对局'}</button>` : '<button type="button" class="ghost-btn" disabled>等待房主开始…</button>'}
         </div>
@@ -816,17 +934,21 @@ function renderMap() {
     </g>
     <rect width="960" height="680" fill="url(#mapVignette)" pointer-events="none" />`;
 
-  if (selected && state.lastCenteredNode !== selected.id) {
-    state.lastCenteredNode = selected.id;
-    requestAnimationFrame(() => {
-      const wrap = $('#mapWrap');
-      if (!wrap) return;
-      const maxScrollX = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
-      const maxScrollY = Math.max(0, wrap.scrollHeight - wrap.clientHeight);
-      const targetX = clamp((selected.x / MAP_W) * wrap.scrollWidth - wrap.clientWidth / 2, 0, maxScrollX);
-      const targetY = clamp((selected.y / MAP_H) * wrap.scrollHeight - wrap.clientHeight / 2, 0, maxScrollY);
-      wrap.scrollTo({ left: targetX, top: targetY, behavior: 'smooth' });
-    });
+  if (selected) {
+    // 选中据点 / 抽屉开合 / 视口变化时，把据点滚到「真正可见的地图区域」中心（手机端抽屉会占掉底部）
+    const centerKey = `${selected.id}:${state.drawerOpen ? 1 : 0}:${window.innerWidth}x${window.innerHeight}`;
+    if (state.lastCenteredNode !== centerKey) {
+      state.lastCenteredNode = centerKey;
+      requestAnimationFrame(() => {
+        const wrap = $('#mapWrap');
+        if (!wrap) return;
+        const maxScrollX = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
+        const maxScrollY = Math.max(0, wrap.scrollHeight - wrap.clientHeight);
+        const targetX = clamp((selected.x / MAP_W) * wrap.scrollWidth - wrap.clientWidth / 2, 0, maxScrollX);
+        const targetY = clamp((selected.y / MAP_H) * wrap.scrollHeight - wrap.clientHeight / 2, 0, maxScrollY);
+        wrap.scrollTo({ left: targetX, top: targetY, behavior: 'smooth' });
+      });
+    }
   }
 
   const hint = $('#mapHint');
@@ -1650,6 +1772,44 @@ async function handleAction(action, el, event) {
       const url = `${location.origin}/game?room=${state.room?.id || ''}`;
       await copyText(url, '邀请链接已复制，快发给朋友吧。'); break;
     }
+    case 'open-invite-modal': await openInviteModal(); break;
+    case 'toggle-invite-friend': {
+      const friendId = el.dataset.friend;
+      if (!friendId) break;
+      state.inviteSelection = state.inviteSelection.includes(friendId)
+        ? state.inviteSelection.filter((id) => id !== friendId)
+        : [...state.inviteSelection, friendId];
+      renderInviteModal();
+      break;
+    }
+    case 'send-room-invites': {
+      const room = state.room;
+      if (!room || !state.inviteSelection.length || state.netBusy) break;
+      state.netBusy = true;
+      const friendIds = [...state.inviteSelection];
+      try {
+        const res = await api(`/api/rooms/${encodeURIComponent(room.id)}/invite`, { clientId: state.clientId, friendIds });
+        const failed = res?.skipped?.length || 0;
+        closeModal();
+        showToast(failed ? `已向 ${res.invited} 位好友发出邀请，${failed} 位未能邀请。` : `已向 ${res.invited} 位好友发出邀请。`, 'success');
+      } catch (error) {
+        showToast(error.message || '邀请发送失败，请稍后再试。', 'error');
+      } finally {
+        state.netBusy = false;
+      }
+      break;
+    }
+    case 'accept-game-invite': {
+      const code = String(el.dataset.code || '').trim().toUpperCase();
+      const inviteId = el.dataset.id || '';
+      if (!code || state.netBusy) break;
+      const inviteName = readHomeName();
+      if (!inviteName) break;
+      await joinRoom(code);
+      if (state.room?.id === code && inviteId) void dismissGameInvite(inviteId);
+      break;
+    }
+    case 'dismiss-game-invite': await dismissGameInvite(el.dataset.id || ''); break;
     case 'pick-faction': {
       const faction = el.dataset.faction;
       if (!state.room) break;
@@ -2067,17 +2227,34 @@ async function init() {
   initClientIdentity();
   initMapPan();
   renderHome();
-  void loadNickname();
+  await loadNickname();
   const resumed = await tryResumeRoom();
   if (!resumed) {
-    const autoDemo = new URLSearchParams(location.search).get('demo') === '1';
+    const params = new URLSearchParams(location.search);
+    const autoDemo = params.get('demo') === '1';
+    const inviteRoom = String(params.get('room') || '').trim().toUpperCase();
     if (autoDemo) {
       const input = $('#homeName');
       if (input && !input.value.trim()) input.value = state.name || '布丁骑士';
       await createRoom(true);
     } else {
       switchScreen();
+      // 邀请链接 /game?room=CODE：域名已加载好领主称号后直接尝试进房
+      if (inviteRoom) {
+        const codeInput = $('#joinCode');
+        if (codeInput) codeInput.value = inviteRoom;
+        if (state.name) await joinRoom(inviteRoom);
+      }
     }
+  }
+  window.addEventListener('nj-game-invite', () => { void loadGameInvites({ notify: true }); });
+  window.addEventListener('resize', () => {
+    if (state.screen === 'game' && state.game) renderMap();
+  });
+  if (!state.inviteTimer) {
+    state.inviteTimer = setInterval(() => {
+      if (document.visibilityState === 'visible' && state.screen === 'home') void loadGameInvites();
+    }, 5000);
   }
 }
 

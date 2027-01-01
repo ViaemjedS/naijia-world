@@ -34,6 +34,7 @@ onMounted(async () => {
       </header>
 
       <main class="home-main">
+        <div id="gameInvites" class="game-invites" aria-live="polite"></div>
         <section class="hero-copy">
           <div class="eyebrow"><span>奶家争霸</span><span>2–4 人联机</span><span>阵营策略</span><span>约 25 分钟</span></div>
           <h1>四门并起，<br><em>谁与争锋？</em></h1>

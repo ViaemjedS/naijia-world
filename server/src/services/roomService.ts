@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { Response } from 'express';
 import { prisma } from '../prisma.js';
 import { HttpError, badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
+import { emitSocialEvent } from './socialService.js';
 import {
   FACTIONS as RAW_FACTIONS,
   FACTION_ORDER as RAW_FACTION_ORDER,
@@ -70,6 +71,146 @@ const roomCache = new Map<string, RoomState>();
 const roomStreams = new Map<string, Map<string, Response>>();
 const endTimers = new Map<string, NodeJS.Timeout>();
 const writeChains = new Map<string, Promise<void>>();
+
+// ---------- 好友邀请（仅用于房主 / 房内成员邀请自己的好友进入大厅） ----------
+const INVITE_TTL_MS = 10 * 60 * 1000;
+export interface GameRoomInvite {
+  id: string;
+  code: string;
+  toUserId: string;
+  from: { id: string; nickname: string; avatar: string };
+  createdAt: number;
+  expiresAt: number;
+}
+const roomInvites = new Map<string, GameRoomInvite>();
+
+function pruneRoomInvites(now = Date.now()): void {
+  for (const [id, invite] of roomInvites) {
+    if (invite.expiresAt <= now) roomInvites.delete(id);
+  }
+}
+
+function dropRoomInvitesFor(code: string): void {
+  for (const [id, invite] of roomInvites) {
+    if (invite.code === code) roomInvites.delete(id);
+  }
+}
+
+function publicRoomInvite(invite: GameRoomInvite, room: RoomState) {
+  return {
+    id: invite.id,
+    code: invite.code,
+    from: invite.from,
+    memberCount: room.members.length,
+    maxPlayers: room.maxPlayers,
+    aiFill: room.aiFill,
+    hostName: room.members.find((m) => m.id === room.hostId)?.name || '',
+    createdAt: invite.createdAt,
+    expiresAt: invite.expiresAt,
+  };
+}
+
+/** 房内成员直接邀请自己的好友（好友关系存于 FriendPair，与奶歌邀请一致）。 */
+export async function inviteFriendsToRoom(
+  user: { id: string; nickname: string; username?: string },
+  rawCode: string,
+  rawClientId: unknown,
+  rawFriendIds: unknown,
+): Promise<{ ok: boolean; invited: number; skipped: { id: string; reason: string }[] }> {
+  const room = await getRoom(rawCode);
+  if (!room) throw notFound('房间不存在或已结束。');
+  const clientId = cleanClientId(rawClientId);
+  if (!room.members.some((m) => m.id === clientId)) throw forbidden('你不在这个房间里。');
+  if (room.status !== 'lobby') throw conflict('对局已经开始，无法再邀请好友加入。');
+  const rawList = Array.isArray(rawFriendIds) ? rawFriendIds : [];
+  const ids = [...new Set(rawList.map((id) => String(id || '')).filter(Boolean))].slice(0, 20);
+  if (!ids.length) throw badRequest('请选择要邀请的好友。');
+  const pairs = await prisma.friendPair.findMany({
+    where: {
+      OR: [
+        { lowId: user.id, highId: { in: ids } },
+        { highId: user.id, lowId: { in: ids } },
+      ],
+    },
+    select: { lowId: true, highId: true },
+  });
+  const friendSet = new Set(pairs.map((pair) => (pair.lowId === user.id ? pair.highId : pair.lowId)));
+  const meRow = await prisma.user.findUnique({ where: { id: user.id }, select: { id: true, nickname: true, username: true, avatar: true } });
+  const from = {
+    id: meRow?.id || user.id,
+    nickname: meRow?.nickname || user.nickname || meRow?.username || user.username || '领主',
+    avatar: meRow?.avatar || '',
+  };
+  pruneRoomInvites();
+  const skipped: { id: string; reason: string }[] = [];
+  let invited = 0;
+  const now = Date.now();
+  for (const friendId of ids) {
+    if (friendId === user.id) {
+      skipped.push({ id: friendId, reason: '不能邀请自己' });
+      continue;
+    }
+    if (!friendSet.has(friendId)) {
+      skipped.push({ id: friendId, reason: '不是好友' });
+      continue;
+    }
+    if (room.members.some((m) => m.id === friendId)) {
+      skipped.push({ id: friendId, reason: '已在房间' });
+      continue;
+    }
+    let existing: GameRoomInvite | null = null;
+    for (const inv of roomInvites.values()) {
+      if (inv.code === room.id && inv.toUserId === friendId) {
+        existing = inv;
+        break;
+      }
+    }
+    let invite: GameRoomInvite;
+    if (existing) {
+      existing.from = from;
+      existing.expiresAt = now + INVITE_TTL_MS;
+      existing.createdAt = now;
+      invite = existing;
+    } else {
+      invite = {
+        id: crypto.randomBytes(6).toString('hex'),
+        code: room.id,
+        toUserId: friendId,
+        from,
+        createdAt: now,
+        expiresAt: now + INVITE_TTL_MS,
+      };
+      roomInvites.set(invite.id, invite);
+    }
+    emitSocialEvent([friendId], 'game-invite', { invite: publicRoomInvite(invite, room) });
+    invited += 1;
+  }
+  return { ok: true, invited, skipped };
+}
+
+/** 用户待处理的奶家争霸房间邀请（只保留仍在等待开局的大厅）。 */
+export async function listRoomInvites(userId: string) {
+  pruneRoomInvites();
+  const mine = [...roomInvites.values()].filter((inv) => inv.toUserId === userId);
+  const out: ReturnType<typeof publicRoomInvite>[] = [];
+  for (const invite of mine) {
+    const room = await getRoom(invite.code);
+    if (!room || room.destroyed || room.status !== 'lobby') {
+      roomInvites.delete(invite.id);
+      continue;
+    }
+    out.push(publicRoomInvite(invite, room));
+  }
+  out.sort((a, b) => b.createdAt - a.createdAt);
+  return out;
+}
+
+export async function dismissRoomInvite(userId: string, inviteId: string): Promise<{ ok: boolean }> {
+  const invite = roomInvites.get(String(inviteId || ''));
+  if (!invite || invite.toUserId !== userId) return { ok: true };
+  roomInvites.delete(invite.id);
+  return { ok: true };
+}
 
 function cleanName(value: unknown, fallback = '无名领主'): string {
   const text = String(value || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 12);
@@ -318,6 +459,7 @@ async function destroyRoom(roomId: string, reason: string): Promise<void> {
     room.dirty = false;
   }
   roomCache.delete(id);
+  dropRoomInvitesFor(id);
   const timer = endTimers.get(id);
   if (timer) {
     clearTimeout(timer);

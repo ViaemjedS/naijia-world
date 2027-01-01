@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { requireAuth } from '../services/authService.js';
 import {
-  createRoom, ensureRoomExists, getRoomState, handleRoomAction, publicState, subscribeRoom,
+  createRoom, dismissRoomInvite, ensureRoomExists, getRoomState, handleRoomAction, inviteFriendsToRoom,
+  listRoomInvites, publicState, subscribeRoom,
 } from '../services/roomService.js';
 
 export const roomsRouter = Router();
@@ -11,6 +12,19 @@ roomsRouter.use(requireAuth);
 roomsRouter.post('/', async (req, res) => {
   const result = await createRoom(req.body || {});
   res.status(result.status).json(result.payload);
+});
+
+// 好友邀请（先于 /:id/:action 注册，避免被当成分发动作）
+roomsRouter.get('/invites', async (req, res) => {
+  res.json({ invites: await listRoomInvites(req.user!.id) });
+});
+
+roomsRouter.post('/invites/:id/dismiss', async (req, res) => {
+  res.json(await dismissRoomInvite(req.user!.id, req.params.id));
+});
+
+roomsRouter.post('/:id/invite', async (req, res) => {
+  res.json(await inviteFriendsToRoom(req.user!, req.params.id, req.body?.clientId, req.body?.friendIds));
 });
 
 roomsRouter.get('/:id/state', async (req, res) => {

@@ -186,6 +186,11 @@ function emitToUsers(userIds: Iterable<string>, event: string, payload: unknown)
   }
 }
 
+/** 向指定用户推送自定义 SSE 事件（如奶家争霸房间邀请）。 */
+export function emitSocialEvent(userIds: Iterable<string>, event: string, payload: unknown): void {
+  emitToUsers(userIds, event, payload);
+}
+
 /** 心跳：防止代理 / 内网穿透隧道断开空闲 SSE 连接。 */
 export function pingSocialStreams(): void {
   for (const set of socialClients.values()) {

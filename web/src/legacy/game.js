@@ -690,8 +690,8 @@ function lobbySections() {
       body = `<div class="seat-ai-copy"><b>${ic('hourglass')}</b><strong>正在挑选阵营</strong><small>对方选择后会自动显示在这里</small></div>`;
     }
     return `<article class="seat-card ${isYou ? 'you' : ''}">
-      <span class="seat-number"><i>${index + 1}</i> 领主席位</span>
-      <div class="seat-name"><strong>${esc(m.name)}</strong><div>${isMemberHost ? '<span class="host-tag">房主</span>' : ''}${isYou ? '<span class="you-tag">你</span>' : ''}</div></div>
+      <span class="seat-number"><i>${index + 1}</i> 领主席位${isMemberHost ? '<span class="host-tag">房主</span>' : ''}${isYou ? '<span class="you-tag">你</span>' : ''}</span>
+      <div class="seat-name"><strong>${esc(m.name)}</strong></div>
       ${body}
     </article>`;
   }).join('');

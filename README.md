@@ -185,7 +185,7 @@ npm run admin -- reset-password <新密码>      # 直接带参数重置（密�
 
 ## 性能优化
 
-- **游戏页字体子集离线重裁（按屏幕分域）**：`fonts-game.css` 现在分两套——大厅/房间（`#homeScreen`/`#lobbyScreen`）沿用历史切片 `Ma Shan Zheng` / `ZCOOL XiaoWei`（观感与重裁前一致）；对局区（`body.gj-game`，由 `game.js switchScreen` 挂类，覆盖 `#modalRoot`/`#toastRoot` 弹层）用精裁子集家族 `Ma Shan Zheng Battle`（`mashan-brush.woff2`，88 字 27KB）与 `ZCOOL XiaoWei Battle`（`zcool-game.woff2`，按当前文案全覆盖 187KB），并修复了旧子集缺字（109 个正文字、9 个毛笔字此前静默回退楷体）。子集用 fontsource 全量字体（`npm pack @fontsource/ma-shan-zheng @fontsource/zcool-xiaowei --registry=https://registry.npmmirror.com`）+ fontTools subset（`pyftsubset --flavor=woff2`）离线生成，不再依赖 Google Fonts；新增毛笔字文案时需把新字加进裁剪字符表（`.runtime/rebuild-fonts.py`，未入库）后重跑。
+- **游戏页字体**：曾做过子集离线重裁（900KB→257KB），但用户确认**整体回退**到原始字体切片（观感优先，原 `fonts-game.css` 5 个 `@font-face` 块与对应 woff2 已恢复原样，`medieval.css` 字体变量未动）。子集重裁工具流程仍记录在案（fontsource 全量字体 + fontTools，`pyftsubset --flavor=woff2`），将来若要再裁可复用；`scripts/build-fonts.mjs` 已标过时勿跑。保留的相关优化：portal 字体独立家族名 `Ma Shan Zheng Portal` / `ZCOOL XiaoWei Portal`（防止路由预取把趣物页字体注入游戏页重复下载 215KB）。
 - **字体按页面隔离**：`fonts-portal.css`（趣物页序章 CG 用）改用独立家族名 `Ma Shan Zheng Portal` / `ZCOOL XiaoWei Portal`（在 `CgOverlay.vue` 的 `--brush/--display` 引用），导入从 `CgOverlay.vue` 移到 `FunPage.vue`。此前路由预取会把趣物页 CSS 注入游戏页，同名家族触发 portal 大切片（215KB）在游戏页重复下载。
 - **序章 CG 视频重压**：两段 12 秒视频从 9.4/16.7 Mbps 超码压到 CRF 25（14.3MB→3.3MB、25.3MB→4.7MB，合计 39.6MB→8MB），并加 `+faststart`（moov 前置，可边下边播）；抽帧对比画质无可见差异。
 - **`switchScreen` 强制布局修复**：`web/src/legacy/game.js` 的屏幕切换此前在渲染完 575 个节点后读 `window.scrollY` 触发强制同步布局（CPU×4 下 115ms 长任务），改为被动 scroll 监听缓存滚动位置后再读。

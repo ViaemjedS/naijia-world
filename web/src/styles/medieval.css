@@ -471,13 +471,6 @@ h1, h2, h3, strong, b { font-family: var(--display); }
   --body-font: "Songti SC", "STSong", "Noto Serif SC", "SimSun", Georgia, serif;
 }
 
-/* 奶家争霸对局态专用：精裁 Battle 子集（大厅与房间保持历史字体观感；
-   挂在 body 上，覆盖对局内的 #modalRoot/#toastRoot 弹层） */
-body.gj-game {
-  --display: "ZCOOL XiaoWei Battle", "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
-  --brush: "Ma Shan Zheng Battle", "ZCOOL XiaoWei Battle", "STKaiti", "KaiTi", serif;
-}
-
 body { font-family: var(--body-font); }
 h1, h2, h3, .hero-copy h1, .entry-card h2 { font-family: var(--display); font-weight: 400; }
 

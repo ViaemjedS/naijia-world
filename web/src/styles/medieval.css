@@ -192,7 +192,9 @@ h1, h2, h3, strong, b { font-family: var(--display); }
 }
 .map-wrap::-webkit-scrollbar { width: 7px; height: 7px; }
 .map-wrap::-webkit-scrollbar-thumb { background: #6b4f2c; border-radius: 4px; }
-#mapSvg { display: block; width: 100%; height: 100%; min-width: 0; max-width: none; aspect-ratio: auto; }
+/* touch-action: none：地图手势完全交给上面的 pointer 逻辑（自定义拖动 + 轻点判定），
+   避免浏览器原生滚动半路接管导致 pointercancel，轻点时 click 被吞。 */
+#mapSvg { display: block; width: 100%; height: 100%; min-width: 0; max-width: none; aspect-ratio: auto; touch-action: none; }
 .map-topline-tools { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 .map-pan-tip {
   position: static; transform: none; margin: 0; padding: 3px 8px;
@@ -1228,13 +1230,27 @@ a.text-btn { text-decoration: none; display: inline-flex; align-items: center; g
 @media (max-width: 860px) {
   .lobby-actions > button { min-height: 46px; font-size: 12.5px; padding: 0 8px !important; }
   .lobby-head p { display: none; }
-  .lobby-chat { height: clamp(168px, 22dvh, 190px); padding: 9px; }
+  /* 手机端备战闲谈放大：消息区原来只有 50–70px（约 1 条消息），现在至少能看到 2–4 条 */
+  .lobby-chat { height: clamp(272px, 36dvh, 400px); padding: 10px 10px 9px; }
+  .lobby-chat-head strong { font-size: 15px; }
+  #lobbyChatCount { font-size: 11px; }
+  .lobby-chat-messages { padding: 6px 2px; gap: 10px; }
+  .lobby-chat .chat-message { max-width: 96%; }
+  .lobby-chat .chat-avatar { flex: 0 0 28px; width: 28px; height: 28px; }
+  .lobby-chat .chat-meta-line b { font-size: 11px; }
+  .lobby-chat .chat-meta-line small { font-size: 9px; }
+  .lobby-chat .chat-bubble { padding: 7px 10px 8px; }
+  .lobby-chat .chat-bubble p { font-size: 13.5px; line-height: 1.55; }
   .lobby-chat .chat-composer,
-  .lobby-chat .chat-composer.chat-composer { grid-template-columns: minmax(0, 1fr) 60px; gap: 7px; }
-  .lobby-chat .chat-composer input { font-size: 16px !important; }
-  .lobby-chat .chat-composer .primary-btn { font-size: 13px; }
+  .lobby-chat .chat-composer.chat-composer { grid-template-columns: minmax(0, 1fr) 66px; gap: 8px; }
+  .lobby-chat .chat-composer input { font-size: 16px !important; min-height: 46px; height: 46px; line-height: 46px; }
+  .lobby-chat .chat-composer .primary-btn { font-size: 13.5px; min-height: 46px; height: 46px; }
+  .lobby-chat-tip { font-size: 10px; }
   .chat-shell .chat-composer input { font-size: 16px !important; min-height: 42px; height: 42px; }
   .chat-shell .chat-composer .primary-btn { min-height: 42px; height: 42px; font-size: 12px; }
+}
+@media (max-width: 860px) and (orientation: landscape) {
+  .lobby-chat { height: clamp(186px, 56dvh, 270px); }
 }
 
 

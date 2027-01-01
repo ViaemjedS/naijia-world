@@ -4,6 +4,9 @@ import AppIcon from '../components/AppIcon.vue';
 import CgOverlay from '../components/CgOverlay.vue';
 import TabBar from '../components/TabBar.vue';
 import '../styles/app.css';
+// 趣物封面挂毯：以 data URL 内联进分包，切页/重挂载时不再重复发起 66KB 图片请求
+// （部分手机内置 WebView 不缓存图片，反复进趣物会每次重下）。
+import tapestryCover from '../assets/tapestry-cover.webp?inline';
 // 序章 CG 的门户字体（毛笔字/站酷）只给趣物页；游戏页用自己的 fonts-game.css，
 // 避免两套 @font-face 同名家族在游戏页重复触发大切片下载。
 import '../styles/fonts-portal.css';
@@ -33,7 +36,7 @@ function openCg(): void {
 
       <article class="fun-card">
         <div class="fun-cover">
-          <img src="/assets/art/tapestry.webp" alt="奶家争霸：中世纪挂毯画" decoding="async">
+          <img :src="tapestryCover" alt="奶家争霸：中世纪挂毯画" decoding="async">
           <span class="fun-cover-tag">正在运营 · 2–4 人联机</span>
           <span class="fun-cover-seal"><AppIcon name="sword" :size="26" /></span>
         </div>

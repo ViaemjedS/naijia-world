@@ -7,6 +7,8 @@ import { displayName } from '../lib/display';
 import { useAuthStore } from '../stores/auth';
 import { useChatStore } from '../stores/chat';
 import '../styles/app.css';
+// 与趣物页共用同一张内联挂毯（见 FunPage.vue 注释），首页重挂载也不再重复请求
+import tapestryCover from '../assets/tapestry-cover.webp?inline';
 
 defineOptions({ name: 'HomePage' });
 
@@ -108,7 +110,7 @@ function shortTime(ts: number): string {
       </header>
 
       <section class="home-hero">
-        <img class="home-hero-bg" src="/assets/art/tapestry.webp" alt="" decoding="async">
+        <img class="home-hero-bg" :src="tapestryCover" alt="" decoding="async">
         <div class="home-hero-shade"></div>
         <div class="home-hero-content">
           <span class="home-pill">趣物 · 本期推荐</span>

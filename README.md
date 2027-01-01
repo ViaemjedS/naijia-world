@@ -177,6 +177,9 @@ npm run admin -- reset-password <新密码>      # 直接带参数重置（密�
 
 手机端顶栏压缩为两行：第一行只留纹章、回合徽章与三个操作按钮；第二行是三位领主的纹章名牌（资源收进抽屉，不挤占地图）。地图画布为 1100×780，可上下左右自由拖动并带惯性与自动定位；电脑端 1440×960 直接完整显示整张 25 据点地图，无需拖动。弹窗与抽屉针对 360–390px 宽度重新排版，页面无横向或纵向溢出。
 
+- **手机地图轻点容错（2027-01-02）**：手指点击总会有几像素抖动，此前统一的 6px 拖动阈值会把轻点误判成拖动并吞掉随后的 click（本地复现：位移 7px 即选不中据点）。现改为触屏 12px（鼠标 6px、笔 8px），轻点（未达阈值）在 `pointerup` 时直接按按下位置触发一次选中，并只吞掉紧随其后的那次浏览器 click（140ms 窗口，不再影响下一次点击）；`#mapSvg { touch-action: none }` 把缩放手势完全交给自定义 pan，避免浏览器原生滚动中途接管（pointercancel）导致点击丢失。
+- **手机大厅备战闲谈放大（2027-01-02）**：聊天面板高度 `clamp(168px,22dvh,190px)` → `clamp(272px,36dvh,400px)`（横屏 `clamp(186px,56dvh,270px)`），消息区从 52–70px 扩到 152–184px（可看 2–4 条）；气泡/昵称/时间/头像与输入框（46px 高）同步放大。
+
 <p>
   <img src="docs/screenshots/game-mobile.jpg" width="24%" alt="手机对局默认纯地图">
   <img src="docs/screenshots/game-mobile-drawer.jpg" width="24%" alt="手机点击据点展开部署">
@@ -192,6 +195,7 @@ npm run admin -- reset-password <新密码>      # 直接带参数重置（密�
 - **`switchScreen` 强制布局修复**：`web/src/legacy/game.js` 的屏幕切换此前在渲染完 575 个节点后读 `window.scrollY` 触发强制同步布局（CPU×4 下 115ms 长任务），改为被动 scroll 监听缓存滚动位置后再读。
 - **静态资源缓存分级（2027-01-02）**：`app.ts` 中带内容哈希文件名的 woff2 字体切片从 7 天缓存改为**一年 immutable**（内容变更必换文件名，可放心长缓存），避免 7 天后重复访问重新下载数百 KB 字体；mp4 / 图片（文件名无哈希）保持 7 天。`scripts/deploy-server.sh` 的 nginx 443 增加 `http2`（下次部署生效，减少 HTTP/1.1 每域名 6 连接的并发排队）。线上实测：中→雅加达链路下载字体仅 ~10KB/s，231KB 切片需 22.7 秒——字体瘦身与长缓存是慢链路体验的关键。
 - **清理死 CSS 引用**：`styles.css` 中 5 处引用早已不存在的 `faction-*.jpg` / `hero-mascots.jpg`（重构时删除）已清理，消除无效请求与构建警告；视觉由 `medieval.css` 的 SVG 纹章与渐变承担，无变化。
+- **慢网 / 内置 WebView 的重复请求削减（2027-01-02）**：线上 nginx 日志显示某用户用百度翻译内置 WebView（华为 Android 10，Chrome 114 wv）16 分钟内请求 `/favicon.svg` 320 次（全天 1381 次）、`/assets/art/tapestry.webp` 16 次（66KB × 16 ≈ 1MB）——该 WebView 会反复重新获取 favicon，且切页重新挂载的图片不被缓存。措施：① `web/index.html` 的 `<link rel="icon">` 改为内联 data URI（不再产生任何网络请求；`web/public/favicon.svg` 保留给收藏与直接访问）；② 首页 Hero 与趣物封面的挂毯图缩到 520×543（66KB → 35KB）并以 `?inline` 内联进共享 chunk `tapestry-cover-*.js`（约 47KB，gzip 35.5KB，只下载一次，之后路由往返不再请求图片）；③ `web/public/assets/art/tapestry.webp` 同步换成同一张小图（桌面大厅 CSS 背景仍引用）。
 - 实测（本地 4188，手机 390×844 冷缓存）：`/game` 首屏传输 1495KB → 920KB；地图点击选中 17–73ms（CPU×4），进对局一次性布局约 100–150ms 属正常开销。
 
 ## 当前已实现

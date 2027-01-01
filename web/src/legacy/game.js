@@ -53,7 +53,11 @@ const mapPan = {
   pointerId: null, startX: 0, startY: 0, startScrollX: 0, startScrollY: 0,
   lastX: 0, lastY: 0, lastTime: 0, velocityX: 0, velocityY: 0,
   dragging: false, moved: false, raf: 0, pendingX: null, pendingY: null, inertiaRaf: 0,
+  threshold: 6,
 };
+// 拖动地图松手 / 触屏手动补点击后，浏览器紧跟的那一次 click 要吞掉。
+// 窗口只设 140ms：足够覆盖 pointerup→click 的间隔，又不会误伤用户的下一次点击。
+const CLICK_SUPPRESS_MS = 140;
 let suppressMapClickUntil = 0;
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -1701,6 +1705,8 @@ function initMapPan() {
     wrap.scrollLeft = wrap.scrollLeft;
     wrap.scrollTop = wrap.scrollTop;
     mapPan.pointerId = event.pointerId;
+    // 手指点击时难免有抖动：触屏阈值放宽到 12px，否则轻微晃动会被当成拖动，点击被吞（点地图没反应）
+    mapPan.threshold = event.pointerType === 'touch' ? 12 : event.pointerType === 'pen' ? 8 : 6;
     mapPan.startX = event.clientX;
     mapPan.startY = event.clientY;
     mapPan.lastX = event.clientX;
@@ -1719,7 +1725,7 @@ function initMapPan() {
     const dx = event.clientX - mapPan.startX;
     const dy = event.clientY - mapPan.startY;
     if (!mapPan.moved) {
-      if (Math.max(Math.abs(dx), Math.abs(dy)) < 6) return;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < mapPan.threshold) return;
       mapPan.moved = true;
       mapPan.dragging = true;
       wrap.classList.add('is-dragging');
@@ -1743,7 +1749,9 @@ function initMapPan() {
     if (mapPan.pointerId !== event.pointerId) return;
     const wasDragging = mapPan.dragging;
     const wasMoved = mapPan.moved;
-    if (wasMoved) suppressMapClickUntil = performance.now() + 360;
+    const startX = mapPan.startX;
+    const startY = mapPan.startY;
+    if (wasMoved) suppressMapClickUntil = performance.now() + CLICK_SUPPRESS_MS;
     wrap.classList.remove('is-dragging');
     if (wasDragging && allowInertia) {
       if (performance.now() - mapPan.lastTime > 90) { mapPan.velocityX = 0; mapPan.velocityY = 0; }
@@ -1756,6 +1764,15 @@ function initMapPan() {
     mapPan.pendingY = null;
     cancelAnimationFrame(mapPan.raf);
     mapPan.raf = 0;
+    // 触屏轻点（位移未达阈值）时，部分手机 WebView 不会派发 click；
+    // 这里按按下位置主动处理一次点击，随后浏览器若仍派发 click 会被 suppressMapClickUntil 拦下。
+    if (!wasMoved && allowInertia && event.pointerType !== 'mouse') {
+      const el = document.elementFromPoint(startX, startY);
+      // 先清掉上一次抑制窗口，保证这一次轻点一定生效
+      suppressMapClickUntil = 0;
+      if (el) handleMapClick({ target: el });
+      suppressMapClickUntil = performance.now() + CLICK_SUPPRESS_MS;
+    }
   };
   wrap.addEventListener('pointerup', (event) => finishPan(event, true));
   wrap.addEventListener('pointercancel', (event) => finishPan(event, false));

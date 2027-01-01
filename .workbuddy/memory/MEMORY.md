@@ -63,3 +63,5 @@
 - 视觉一律简洁白色主题（`web/src/styles/app.css` 的 `app-body` 体系），除非用户明确要求；桌面断点 900px。
 - 测试产生的账号/群/房间/未用邀请口令要清干净，不留脏数据。
 - 每次实质改动收尾：更新 README 相关章节 → 追加当天 `.workbuddy/memory/YYYY-MM-DD.md` → `npm run typecheck && npm test` → `git` 提交（格式见 AGENTS.md）；推送远端先征得同意。
+
+- 2027-01-02 部署上线 `7356f77`（手机点地图容错：触屏拖动阈值 12px、轻点主动补选、`#mapSvg touch-action:none`；favicon 内联 data URI；挂毯图缩 520×543 并 `?inline` 共享 chunk 47KB；手机大厅聊天高度 `clamp(272px,36dvh,400px)`、消息区 152–184px；线上已验 `/` `/fun` `/game` `/song` `/login` `/register` `/admin` 全 200、HTTP/2、`game-Ce8JXNS5.js` 含修复）。

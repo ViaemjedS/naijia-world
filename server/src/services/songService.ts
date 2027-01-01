@@ -4,6 +4,7 @@ import { prisma } from '../prisma.js';
 import { SONG_CATALOG, type SongDef } from '../data/songCatalog.js';
 import { badRequest, conflict, forbidden, notFound, tooMany } from '../lib/errors.js';
 import type { AuthUser } from './authService.js';
+import { emitSocialEvent } from './socialService.js';
 import {
   buildMusicTrack,
   ensureMusicPlayable,
@@ -796,7 +797,10 @@ export async function inviteFriendsToRoom(user: AuthUser, rawCode: unknown, rawF
       };
       invites.set(invite.id, invite);
     }
-    sendToUser(friendId, 'invite', { invite: publicInvite(invite) });
+    const payload = publicInvite(invite);
+    sendToUser(friendId, 'invite', { invite: payload });
+    // 同步推送到会客厅 SSE：即使用户不在奶歌页，导航栏「通知」也能实时收到房间邀请
+    emitSocialEvent([friendId], 'song-invite', { invite: payload });
     invited += 1;
   }
   touchMember(room, user.id);

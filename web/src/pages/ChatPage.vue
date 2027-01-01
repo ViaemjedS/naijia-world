@@ -22,7 +22,7 @@ const chatStore = useChatStore();
 const { toast, notify } = useToast();
 
 type ActiveConv = { type: 'direct'; id: string } | { type: 'group'; id: string };
-type ModalName = '' | 'actions' | 'addFriend' | 'createGroup' | 'joinGroup' | 'groupInfo' | 'contact';
+type ModalName = '' | 'actions' | 'addFriend' | 'createGroup' | 'joinGroup' | 'groupInfo' | 'contact' | 'member';
 
 const active = ref<ActiveConv | null>(null);
 const filter = ref<'all' | 'direct' | 'group'>('all');
@@ -683,6 +683,99 @@ function openHeadInfo(): void {
   else modal.value = 'contact';
 }
 
+// ---------- 群聊个人资料卡：点群聊头像查看签名并加好友 ----------
+type ProfileRelation = 'self' | 'friend' | 'outgoing' | 'incoming' | 'none' | '';
+const profileTarget = ref<ChatProfile | null>(null);
+const profileRelation = ref<ProfileRelation>('');
+const profileOnline = ref(false);
+const profileBusy = ref(false);
+const profileError = ref('');
+
+function findProfileInSnap(userId: string): ChatProfile | null {
+  const data = snap.value;
+  if (!data) return null;
+  for (const friend of data.friends) if (friend.id === userId) return friend;
+  for (const group of data.groups) {
+    const member = group.members.find((m) => m.id === userId);
+    if (member) return member;
+  }
+  return null;
+}
+
+async function openMemberProfile(userId: string): Promise<void> {
+  if (!userId) return;
+  const known = findProfileInSnap(userId);
+  profileTarget.value = known
+    ? { id: known.id, username: known.username || '', nickname: known.nickname || '', avatar: known.avatar || '', signature: known.signature || '' }
+    : { id: userId, username: '', nickname: '', avatar: '', signature: '' };
+  profileOnline.value = chatStore.isOnline(userId);
+  profileRelation.value = userId === meId.value ? 'self' : '';
+  profileBusy.value = false;
+  profileError.value = '';
+  modal.value = 'member';
+  try {
+    const data = await api<ChatProfile & { online: boolean; relation: ProfileRelation }>(`/api/social/users/${encodeURIComponent(userId)}`);
+    if (modal.value !== 'member' || profileTarget.value?.id !== userId) return;
+    profileTarget.value = { id: data.id, username: data.username || '', nickname: data.nickname || '', avatar: data.avatar || '', signature: data.signature || '' };
+    profileRelation.value = data.relation || 'none';
+    profileOnline.value = Boolean(data.online);
+  } catch (error) {
+    if (modal.value !== 'member' || profileTarget.value?.id !== userId) return;
+    profileError.value = error instanceof Error ? error.message : '读取资料失败';
+  }
+}
+
+async function addProfileFriend(): Promise<void> {
+  const target = profileTarget.value;
+  if (!target || profileBusy.value) return;
+  profileBusy.value = true;
+  profileError.value = '';
+  try {
+    const res = await api<{ autoAccepted?: boolean }>('/api/social/friends/request', { method: 'POST', body: { userId: target.id } });
+    profileRelation.value = res.autoAccepted ? 'friend' : 'outgoing';
+    await chatStore.refresh();
+    notify(res.autoAccepted ? '对方也向你发出了请求，已自动成为好友' : '好友请求已发送');
+  } catch (error) {
+    profileError.value = error instanceof Error ? error.message : '发送失败';
+  } finally {
+    profileBusy.value = false;
+  }
+}
+
+async function acceptProfileFriend(): Promise<void> {
+  const target = profileTarget.value;
+  if (!target || profileBusy.value) return;
+  const req = (snap.value?.friendRequests.incoming || []).find((item) => item.from.id === target.id);
+  if (!req) {
+    profileError.value = '这条好友请求已经失效了。';
+    return;
+  }
+  profileBusy.value = true;
+  profileError.value = '';
+  try {
+    await api('/api/social/friends/respond', { method: 'POST', body: { id: req.id, accept: true } });
+    profileRelation.value = 'friend';
+    await chatStore.refresh();
+    notify('已同意好友请求');
+  } catch (error) {
+    profileError.value = error instanceof Error ? error.message : '操作失败';
+  } finally {
+    profileBusy.value = false;
+  }
+}
+
+function messageProfile(): void {
+  const target = profileTarget.value;
+  if (!target) return;
+  if (!chatStore.friends.some((f) => f.id === target.id)) {
+    notify('对方当前不在好友列表中');
+    return;
+  }
+  modal.value = '';
+  setActive({ type: 'direct', id: target.id });
+  void router.replace({ path: '/chat', query: { with: target.id } });
+}
+
 function choosePreset(key: string): void {
   newGroupAvatar.value = key;
   newGroupAvatarData.value = '';
@@ -1059,7 +1152,16 @@ onUnmounted(() => {
               <template v-for="(msg, index) in messages" :key="msg.id">
                 <div v-if="showTime(index)" class="chat-time">{{ formatFullTime(msg.ts) }}</div>
                 <div class="chat-row" :class="[msg.from === meId ? 'mine' : 'theirs', { 'is-pending': msg.pending, 'is-failed': msg.failed }]" :data-msg-id="msg.id">
-                  <AppAvatar v-if="msg.from !== meId" :name="msg.name" :avatar="msg.avatar" :size="34" :seed="msg.from" />
+                  <button
+                    v-if="msg.from !== meId && active.type === 'group'"
+                    type="button"
+                    class="chat-avatar-btn"
+                    aria-label="查看领主资料"
+                    @click="openMemberProfile(msg.from)"
+                  >
+                    <AppAvatar :name="msg.name" :avatar="msg.avatar" :size="34" :seed="msg.from" />
+                  </button>
+                  <AppAvatar v-else-if="msg.from !== meId" :name="msg.name" :avatar="msg.avatar" :size="34" :seed="msg.from" />
                   <div class="chat-bubble-col">
                     <span v-if="active.type === 'group' && msg.from !== meId" class="chat-sender">{{ msg.name }}</span>
                     <div class="chat-bubble" :class="{ pending: msg.pending, failed: msg.failed }">{{ msg.text }}</div>
@@ -1262,7 +1364,16 @@ onUnmounted(() => {
             <h4>成员（{{ infoGroup.members.length }}）</h4>
             <div class="member-list">
               <div v-for="member in sortedMembers" :key="member.id" class="member-row">
-                <AppAvatar :name="displayName(member)" :avatar="member.avatar" :size="36" :seed="member.id" :online="chatStore.isOnline(member.id)" />
+                <button
+                  v-if="member.id !== meId"
+                  type="button"
+                  class="member-avatar-btn"
+                  aria-label="查看领主资料"
+                  @click="openMemberProfile(member.id)"
+                >
+                  <AppAvatar :name="displayName(member)" :avatar="member.avatar" :size="36" :seed="member.id" :online="chatStore.isOnline(member.id)" />
+                </button>
+                <AppAvatar v-else :name="displayName(member)" :avatar="member.avatar" :size="36" :seed="member.id" :online="chatStore.isOnline(member.id)" />
                 <div class="member-main">
                   <b>{{ displayName(member) }}<em v-if="member.id === meId" class="member-me">我</em></b>
                   <small>
@@ -1327,6 +1438,39 @@ onUnmounted(() => {
         <footer class="nj-sheet-foot nj-sheet-foot-split">
           <button v-if="contactFriend" type="button" class="nj-btn nj-btn-danger-ghost" @click="removeFriend">解除好友</button>
           <button type="button" class="nj-btn nj-btn-soft" @click="closeModal">关闭</button>
+        </footer>
+      </div>
+    </div>
+
+    <!-- 领主资料（群聊点头像） -->
+    <div v-if="modal === 'member'" class="nj-sheet-mask" @click.self="closeModal">
+      <div class="nj-sheet nj-sheet-sm" role="dialog" aria-modal="true" aria-label="领主资料">
+        <header class="nj-sheet-head">
+          <h3>领主资料</h3>
+          <button type="button" class="nj-sheet-close" aria-label="关闭" @click="closeModal"><AppIcon name="close" :size="18" /></button>
+        </header>
+        <div class="nj-sheet-body">
+          <div v-if="profileTarget" class="contact-card">
+            <AppAvatar :name="displayName(profileTarget)" :avatar="profileTarget.avatar" :size="64" :seed="profileTarget.id" :online="profileOnline" />
+            <b>{{ displayName(profileTarget, '领主') }}</b>
+            <span class="contact-status" :class="{ online: profileOnline }">{{ profileOnline ? '在线' : '离线' }}</span>
+            <p>{{ profileTarget.signature || '这位领主还没有留下签名。' }}</p>
+          </div>
+          <p v-if="profileError" class="nj-error">{{ profileError }}</p>
+        </div>
+        <footer class="nj-sheet-foot">
+          <button type="button" class="nj-btn nj-btn-soft" @click="closeModal">关闭</button>
+          <button v-if="profileRelation === 'none'" type="button" class="nj-btn nj-btn-primary" :disabled="profileBusy" @click="addProfileFriend">
+            <AppIcon name="user-plus" :size="16" /> {{ profileBusy ? '发送中…' : '加好友' }}
+          </button>
+          <button v-else-if="profileRelation === 'outgoing'" type="button" class="nj-btn nj-btn-primary" disabled>已发送好友请求</button>
+          <button v-else-if="profileRelation === 'incoming'" type="button" class="nj-btn nj-btn-primary" :disabled="profileBusy" @click="acceptProfileFriend">
+            {{ profileBusy ? '处理中…' : '同意好友请求' }}
+          </button>
+          <button v-else-if="profileRelation === 'friend'" type="button" class="nj-btn nj-btn-primary" @click="messageProfile">
+            <AppIcon name="chat" :size="16" /> 发消息
+          </button>
+          <span v-else-if="profileRelation === 'self'" class="profile-self-tag">这是你自己</span>
         </footer>
       </div>
     </div>

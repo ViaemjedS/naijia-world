@@ -32,15 +32,6 @@ export function prefetchPath(href: string): void {
   }
 }
 
-let gameRuntimeWarmed = false;
-
-/** 奶家争霸页挂载时才会动态加载 legacy/game.js（约 80KB）：提前预热，点「进入游戏」不必再等。 */
-export function prefetchGameRuntime(): void {
-  if (gameRuntimeWarmed || typeof window === 'undefined') return;
-  gameRuntimeWarmed = true;
-  void import('../legacy/game.js').catch(() => undefined);
-}
-
 /** 浏览器空闲时按顺序预取（错峰，避免和当前页面请求抢带宽）。 */
 export function prefetchSoon(paths: string[], delay = 500): void {
   if (typeof window === 'undefined') return;

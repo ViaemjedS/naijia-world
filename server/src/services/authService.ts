@@ -257,6 +257,40 @@ export async function loginUser(input: { username?: unknown; password?: unknown 
   return { user: { id: user.id, username: user.username, nickname: displayNameOf(user), isGuest: false }, token: signToken(user.id, user.sessionVersion) };
 }
 
+/**
+ * 修改密码：校验当前密码，更新为新的 scrypt 盐与哈希，并自增 sessionVersion
+ * 使其他设备上的旧会话立即失效；返回新会话 token 供当前浏览器重签 Cookie。
+ */
+export async function changePassword(
+  userId: string,
+  input: { currentPassword?: unknown; newPassword?: unknown } = {},
+): Promise<{ token: string }> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, salt: true, hash: true, isGuest: true, disabledAt: true, sessionVersion: true },
+  });
+  if (!user || user.disabledAt) throw unauthorized();
+  if (user.isGuest) throw forbidden('访客账号没有设置密码，注册正式账号后才能修改密码。');
+  if (typeof input.currentPassword !== 'string' || !input.currentPassword) {
+    throw badRequest('请输入当前密码。');
+  }
+  if (!verifyPassword(input.currentPassword, user.salt, user.hash)) {
+    throw badRequest('当前密码不正确。');
+  }
+  const passError = validatePassword(input.newPassword);
+  if (passError) throw badRequest(passError);
+  if (input.newPassword === input.currentPassword) {
+    throw badRequest('新密码不能和当前密码相同。');
+  }
+  const { salt, hash } = hashPassword(String(input.newPassword));
+  const nextVersion = user.sessionVersion + 1;
+  await prisma.user.update({
+    where: { id: userId },
+    data: { salt, hash, sessionVersion: nextVersion },
+  });
+  return { token: signToken(userId, nextVersion) };
+}
+
 /** 未登录时抛 401 的中间件（异步解析会话）。 */
 export async function requireAuth(req: Request, res: Response, next: (err?: unknown) => void): Promise<void> {
   try {

@@ -61,6 +61,29 @@ export interface GroupInviteItem {
   group: { id: string; name: string; avatar: string; intro: string; memberCount: number; ownerName: string };
 }
 
+export interface GameRoomInviteItem {
+  id: string;
+  code: string;
+  from: { id: string; nickname: string; avatar: string };
+  memberCount: number;
+  maxPlayers: number;
+  aiFill: boolean;
+  hostName: string;
+  createdAt: number;
+  expiresAt: number;
+}
+
+export interface SongRoomInviteItem {
+  id: string;
+  code: string;
+  roomName: string;
+  from: { id: string; nickname: string; avatar: string };
+  createdAt: number;
+  expiresAt: number;
+  memberCount: number;
+  onlineCount: number;
+}
+
 export interface SocialSnapshot {
   me: ChatProfile & { code: string };
   friends: Friend[];
@@ -115,6 +138,9 @@ export const useChatStore = defineStore('chat', () => {
   const version = ref(0);
   /** 每次 SSE 连接（含断线重连）自增，聊天窗口据此静默补齐消息 */
   const reconnectSeq = ref(0);
+  /** 趣物应用（奶家争霸 / 奶歌）发来的房间邀请，供导航栏「通知」实时展示 */
+  const gameInvites = ref<GameRoomInviteItem[]>([]);
+  const songInvites = ref<SongRoomInviteItem[]>([]);
 
   let activeUserId = '';
   let source: EventSource | null = null;
@@ -138,6 +164,9 @@ export const useChatStore = defineStore('chat', () => {
   const pendingCount = computed(() =>
     (snapshot.value?.friendRequests.incoming.length || 0) + (snapshot.value?.groupInvites.length || 0));
   const badgeCount = computed(() => totalUnread.value + pendingCount.value);
+  const inviteCount = computed(() =>
+    gameInvites.value.filter((inv) => inv.expiresAt > Date.now()).length +
+    songInvites.value.filter((inv) => inv.expiresAt > Date.now()).length);
 
   function isOnline(id: string): boolean {
     return Boolean(id) && onlineIds.value.has(id);
@@ -177,6 +206,64 @@ export const useChatStore = defineStore('chat', () => {
     } catch {
       return false;
     }
+  }
+
+  /** 拉取两个趣物应用的待处理房间邀请（用于通知页与导航角标）。 */
+  async function loadInvites(): Promise<void> {
+    if (!activeUserId) return;
+    try {
+      const [gameRes, songRes] = await Promise.all([
+        api<{ invites?: GameRoomInviteItem[] }>('/api/rooms/invites').catch(() => ({ invites: [] as GameRoomInviteItem[] })),
+        api<{ invites?: SongRoomInviteItem[] }>('/api/songs/invites').catch(() => ({ invites: [] as SongRoomInviteItem[] })),
+      ]);
+      if (!activeUserId) return;
+      gameInvites.value = Array.isArray(gameRes?.invites) ? gameRes.invites : [];
+      songInvites.value = Array.isArray(songRes?.invites) ? songRes.invites : [];
+    } catch {
+      /* 网络异常时保留已有列表，等待 SSE / 下次刷新 */
+    }
+  }
+
+  function upsertGameInvite(invite: GameRoomInviteItem): void {
+    if (!invite?.id) return;
+    const rest = gameInvites.value.filter((item) => item.id !== invite.id && item.code !== invite.code);
+    gameInvites.value = [invite, ...rest].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  }
+
+  function upsertSongInvite(invite: SongRoomInviteItem): void {
+    if (!invite?.id) return;
+    const rest = songInvites.value.filter((item) => item.id !== invite.id);
+    songInvites.value = [invite, ...rest].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  }
+
+  async function dismissGameInvite(inviteId: string): Promise<void> {
+    const id = String(inviteId || '');
+    if (!id) return;
+    gameInvites.value = gameInvites.value.filter((item) => item.id !== id);
+    try {
+      await api(`/api/rooms/invites/${encodeURIComponent(id)}/dismiss`, { method: 'POST', body: {} });
+    } catch {
+      /* 邀请可能已过期或房间已关闭，忽略失败 */
+    }
+  }
+
+  async function dismissSongInvite(inviteId: string): Promise<void> {
+    const id = String(inviteId || '');
+    if (!id) return;
+    songInvites.value = songInvites.value.filter((item) => item.id !== id);
+    try {
+      await api(`/api/songs/invites/${encodeURIComponent(id)}/dismiss`, { method: 'POST', body: {} });
+    } catch {
+      /* 忽略失败 */
+    }
+  }
+
+  function removeGameInviteByCode(code: string): void {
+    gameInvites.value = gameInvites.value.filter((item) => item.code !== code);
+  }
+
+  function removeSongInviteByCode(code: string): void {
+    songInvites.value = songInvites.value.filter((item) => item.code !== code);
   }
 
   async function loadSnapshot(): Promise<void> {
@@ -415,6 +502,7 @@ export const useChatStore = defineStore('chat', () => {
       connected.value = true;
       reconnectSeq.value += 1;
       scheduleRefresh(0);
+      void loadInvites();
     });
     source.addEventListener('error', () => {
       connected.value = false;
@@ -428,10 +516,21 @@ export const useChatStore = defineStore('chat', () => {
     source.addEventListener('message', onMessageEvent as EventListener);
     source.addEventListener('read', onReadEvent as EventListener);
     source.addEventListener('game-invite', (raw: Event) => {
-      // 奶家争霸房间邀请：转交给游戏页（首页会显示「加入房间」并弹提示）
+      // 奶家争霸房间邀请：写入通知列表，并转交给游戏页（首页会显示「加入房间」并弹提示）
       try {
-        const detail = JSON.parse((raw as MessageEvent).data);
+        const detail = JSON.parse((raw as MessageEvent).data) as { invite?: GameRoomInviteItem };
+        if (detail?.invite) upsertGameInvite(detail.invite);
         window.dispatchEvent(new CustomEvent('nj-game-invite', { detail }));
+      } catch {
+        /* ignore malformed payload */
+      }
+    });
+    source.addEventListener('song-invite', (raw: Event) => {
+      // 奶歌房间邀请：即使用户不在奶歌页，导航栏「通知」也能实时收到
+      try {
+        const detail = JSON.parse((raw as MessageEvent).data) as { invite?: SongRoomInviteItem };
+        if (detail?.invite) upsertSongInvite(detail.invite);
+        window.dispatchEvent(new CustomEvent('nj-song-invite', { detail }));
       } catch {
         /* ignore malformed payload */
       }
@@ -452,8 +551,11 @@ export const useChatStore = defineStore('chat', () => {
     typing.value = {};
     onlineIds.value = new Set();
     viewingKey.value = '';
+    gameInvites.value = [];
+    songInvites.value = [];
     hydrateCache(userId);
     connect();
+    // 邀请列表由会客厅 SSE 的 open 事件统一拉取（连接建立即触发，断线重连也会刷新），这里不再重复请求
     if (!ready.value) await loadSnapshot();
     else void loadSnapshot();
   }
@@ -490,6 +592,8 @@ export const useChatStore = defineStore('chat', () => {
       error.value = '';
       viewingKey.value = '';
       onlineIds.value = new Set();
+      gameInvites.value = [];
+      songInvites.value = [];
       lastSnapshotAt = 0;
     }
   }
@@ -511,8 +615,10 @@ export const useChatStore = defineStore('chat', () => {
   return {
     snapshot, loading, ready, error, connected, typing, version, reconnectSeq,
     onlineIds, viewingKey,
-    me, friends, groups, totalUnread, pendingCount, badgeCount,
-    init, stop, refresh: loadSnapshot,
+    me, friends, groups, totalUnread, pendingCount, badgeCount, inviteCount,
+    gameInvites, songInvites,
+    init, stop, refresh: loadSnapshot, loadInvites,
+    dismissGameInvite, dismissSongInvite, removeGameInviteByCode, removeSongInviteByCode,
     isOnline, setViewing, noteMessage, markRead, flushReads: flushAllReads, clearUnreadByKey, onMessage, onRead,
   };
 });

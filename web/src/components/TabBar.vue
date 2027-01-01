@@ -13,10 +13,12 @@ const TABS = [
   { key: 'home', label: '首页', icon: 'home', to: '/' },
   { key: 'fun', label: '趣物', icon: 'fun', to: '/fun' },
   { key: 'chat', label: '聊天', icon: 'chat', to: '/chat' },
+  { key: 'notify', label: '通知', icon: 'bell', to: '/notifications' },
   { key: 'me', label: '我的', icon: 'user', to: '/me' },
 ] as const;
 
 const badge = computed(() => chat.badgeCount);
+const notifyBadge = computed(() => chat.inviteCount);
 </script>
 
 <template>
@@ -38,6 +40,7 @@ const badge = computed(() => chat.badgeCount);
         <span class="tb-ic">
           <AppIcon :name="tab.icon" :size="22" />
           <i v-if="tab.key === 'chat' && badge > 0" class="tb-badge">{{ badge > 99 ? '99+' : badge }}</i>
+          <i v-else-if="tab.key === 'notify' && notifyBadge > 0" class="tb-badge">{{ notifyBadge > 99 ? '99+' : notifyBadge }}</i>
         </span>
         <span class="tb-label">{{ tab.label }}</span>
       </RouterLink>

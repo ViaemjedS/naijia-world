@@ -42,6 +42,13 @@ const nickDraft = ref('');
 const nickBusy = ref(false);
 const nickError = ref('');
 
+const pwdOpen = ref(false);
+const pwdCurrent = ref('');
+const pwdNew = ref('');
+const pwdConfirm = ref('');
+const pwdBusy = ref(false);
+const pwdError = ref('');
+
 function pickAvatar(): void {
   if (isGuest.value) {
     notify('访客不能上传自己的头像');
@@ -135,6 +142,43 @@ async function saveSig(): Promise<void> {
   }
 }
 
+function openPwd(): void {
+  if (isGuest.value) {
+    notify('访客账号没有设置密码，注册正式账号后才能修改密码');
+    return;
+  }
+  pwdCurrent.value = '';
+  pwdNew.value = '';
+  pwdConfirm.value = '';
+  pwdError.value = '';
+  pwdBusy.value = false;
+  pwdOpen.value = true;
+}
+
+async function savePwd(): Promise<void> {
+  if (pwdBusy.value) return;
+  const current = pwdCurrent.value;
+  const next = pwdNew.value;
+  if (!current) { pwdError.value = '请输入当前密码。'; return; }
+  if (next.length < 8 || next.length > 72) { pwdError.value = '新密码需为 8–72 位字符。'; return; }
+  if (next !== pwdConfirm.value) { pwdError.value = '两次输入的新密码不一致。'; return; }
+  if (next === current) { pwdError.value = '新密码不能和当前密码相同。'; return; }
+  pwdBusy.value = true;
+  pwdError.value = '';
+  try {
+    await api('/api/auth/change-password', { method: 'POST', body: { currentPassword: current, newPassword: next } });
+    pwdOpen.value = false;
+    pwdCurrent.value = '';
+    pwdNew.value = '';
+    pwdConfirm.value = '';
+    notify('密码已修改，其他设备需要重新登录');
+  } catch (error) {
+    pwdError.value = error instanceof Error ? error.message : '修改失败';
+  } finally {
+    pwdBusy.value = false;
+  }
+}
+
 async function logout(): Promise<void> {
   await auth.logout();
   chatStore.stop();
@@ -197,6 +241,11 @@ async function logout(): Promise<void> {
           <span class="me-menu-ic"><AppIcon name="camera" :size="19" /></span>
           <span class="me-menu-text">访客不能上传头像</span>
         </div>
+        <button type="button" class="me-menu-item" @click="openPwd">
+          <span class="me-menu-ic"><AppIcon name="lock" :size="19" /></span>
+          <span class="me-menu-text">修改密码</span>
+          <AppIcon name="right" :size="16" class="me-menu-arrow" />
+        </button>
         <RouterLink to="/chat" class="me-menu-item">
           <span class="me-menu-ic"><AppIcon name="chat" :size="19" /></span>
           <span class="me-menu-text">好友与群聊</span>
@@ -235,6 +284,35 @@ async function logout(): Promise<void> {
         <footer class="nj-sheet-foot">
           <button type="button" class="nj-btn nj-btn-soft" @click="nickOpen = false">取消</button>
           <button type="button" class="nj-btn nj-btn-primary" :disabled="nickBusy" @click="saveNick">{{ nickBusy ? '保存中…' : '保存' }}</button>
+        </footer>
+      </div>
+    </div>
+
+    <div v-if="pwdOpen" class="nj-sheet-mask" @click.self="pwdOpen = false">
+      <div class="nj-sheet nj-sheet-sm" role="dialog" aria-modal="true" aria-label="修改密码">
+        <header class="nj-sheet-head">
+          <h3>修改密码</h3>
+          <button type="button" class="nj-sheet-close" aria-label="关闭" @click="pwdOpen = false"><AppIcon name="close" :size="18" /></button>
+        </header>
+        <div class="nj-sheet-body">
+          <label class="nj-field">
+            <span class="nj-label">当前密码</span>
+            <input v-model="pwdCurrent" class="nj-input me-pwd-input" type="password" autocomplete="current-password" placeholder="输入正在使用的密码">
+          </label>
+          <label class="nj-field">
+            <span class="nj-label">新密码</span>
+            <input v-model="pwdNew" class="nj-input me-pwd-input" type="password" autocomplete="new-password" placeholder="8–72 位字符">
+          </label>
+          <label class="nj-field">
+            <span class="nj-label">确认新密码</span>
+            <input v-model="pwdConfirm" class="nj-input me-pwd-input" type="password" autocomplete="new-password" placeholder="再输入一次新密码">
+          </label>
+          <p class="nj-hint">修改成功后，其他设备上的登录会失效，需要用新密码重新登录。</p>
+          <p v-if="pwdError" class="nj-error">{{ pwdError }}</p>
+        </div>
+        <footer class="nj-sheet-foot">
+          <button type="button" class="nj-btn nj-btn-soft" @click="pwdOpen = false">取消</button>
+          <button type="button" class="nj-btn nj-btn-primary" :disabled="pwdBusy" @click="savePwd">{{ pwdBusy ? '保存中…' : '确认修改' }}</button>
         </footer>
       </div>
     </div>

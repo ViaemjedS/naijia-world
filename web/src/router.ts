@@ -28,6 +28,12 @@ const routes: RouteRecordRaw[] = [
     meta: { tab: 'chat', title: '聊天 · 奶家世界' },
   },
   {
+    path: '/notifications',
+    name: 'notifications',
+    component: () => import('./pages/NotificationsPage.vue'),
+    meta: { tab: 'notify', title: '通知 · 奶家世界' },
+  },
+  {
     path: '/me',
     name: 'me',
     component: () => import('./pages/MePage.vue'),

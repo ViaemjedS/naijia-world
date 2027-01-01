@@ -327,6 +327,37 @@ async function getProfile(userId: string): Promise<Profile> {
 
 export { getProfile };
 
+export type ProfileRelation = 'self' | 'friend' | 'outgoing' | 'incoming' | 'none';
+
+/** 查看其他领主（群成员等）的公开资料：签名、在线状态与和当前用户的好友关系。 */
+export async function getPublicProfile(viewerId: string, targetId: string) {
+  const user = await prisma.user.findUnique({
+    where: { id: targetId },
+    select: { id: true, username: true, nickname: true, avatar: true, signature: true },
+  });
+  if (!user) throw notFound('没有找到这位领主。');
+  let relation: ProfileRelation = 'none';
+  if (targetId === viewerId) {
+    relation = 'self';
+  } else if (await areFriends(viewerId, targetId)) {
+    relation = 'friend';
+  } else {
+    const outgoing = await prisma.friendRequest.findUnique({
+      where: { fromId_toId: { fromId: viewerId, toId: targetId } },
+      select: { id: true },
+    });
+    if (outgoing) relation = 'outgoing';
+    else {
+      const incoming = await prisma.friendRequest.findUnique({
+        where: { fromId_toId: { fromId: targetId, toId: viewerId } },
+        select: { id: true },
+      });
+      if (incoming) relation = 'incoming';
+    }
+  }
+  return { ...toProfile(user), online: isUserOnline(targetId), relation };
+}
+
 async function lastMessageOf(key: string): Promise<{ text: string; ts: number; from: string } | null> {
   const keyIsGroup = key.startsWith('g:');
   if (keyIsGroup) {
@@ -572,12 +603,22 @@ export async function setProfile(userId: string, patch: { signature?: unknown; a
   return toProfile(user);
 }
 
-export async function requestFriend(fromId: string, rawCode: unknown, rawNote: unknown) {
-  const code = normalizeUserCode(rawCode);
-  if (code.length !== 8) throw notFound('没有找到这个 ID 码对应的领主，请核对后再试。');
-  const formatted = `${code.slice(0, 4)}-${code.slice(4)}`;
-  const target = await prisma.user.findUnique({ where: { friendCode: formatted }, select: { id: true, username: true, nickname: true, avatar: true, signature: true } });
-  if (!target) throw notFound('没有找到这个 ID 码对应的领主，请核对后再试。');
+export async function requestFriend(fromId: string, rawCode: unknown, rawNote: unknown, rawUserId?: unknown) {
+  const targetId = String(rawUserId ?? '').trim();
+  let target: { id: string; username: string; nickname: string | null; avatar: string; signature: string } | null = null;
+  if (targetId) {
+    target = await prisma.user.findUnique({
+      where: { id: targetId },
+      select: { id: true, username: true, nickname: true, avatar: true, signature: true },
+    });
+    if (!target) throw notFound('没有找到这位领主。');
+  } else {
+    const code = normalizeUserCode(rawCode);
+    if (code.length !== 8) throw notFound('没有找到这个 ID 码对应的领主，请核对后再试。');
+    const formatted = `${code.slice(0, 4)}-${code.slice(4)}`;
+    target = await prisma.user.findUnique({ where: { friendCode: formatted }, select: { id: true, username: true, nickname: true, avatar: true, signature: true } });
+    if (!target) throw notFound('没有找到这个 ID 码对应的领主，请核对后再试。');
+  }
   if (target.id === fromId) throw badRequest('不能添加自己为好友。');
   if (await areFriends(fromId, target.id)) throw conflict('你们已经是好友了。');
 

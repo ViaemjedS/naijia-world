@@ -338,6 +338,7 @@ function updateDrawerUI() {
 }
 
 function connectEvents(roomId) {
+  if (appSuspended) return;
   const key = `${roomId}:${state.clientId}`;
   if (state.eventSourceKey === key && state.eventSource?.readyState !== 2) return;
   closeEvents();
@@ -2363,18 +2364,74 @@ async function init() {
       }
     }
   }
-  window.addEventListener('nj-game-invite', () => { void loadGameInvites({ notify: true }); });
+  window.addEventListener('nj-game-invite', () => {
+    if (!appSuspended) void loadGameInvites({ notify: true });
+  });
   window.addEventListener('resize', () => {
+    if (appSuspended) return;
     if (state.screen !== 'game' || !state.game) return;
     const narrow = window.matchMedia('(max-width: 860px)').matches;
     if (state.mapNarrow !== narrow) { state.mapNarrow = narrow; renderMap(); }
     else scheduleMapRecentering();
   });
-  if (!state.inviteTimer) {
-    state.inviteTimer = setInterval(() => {
-      if (document.visibilityState === 'visible' && state.screen === 'home') void loadGameInvites();
-    }, 5000);
+  startInviteTimer();
+}
+
+// ---------- 应用隔离：离开游戏页暂停，返回时恢复 ----------
+let appSuspended = false;
+
+function stopInviteTimer() {
+  if (state.inviteTimer) {
+    clearInterval(state.inviteTimer);
+    state.inviteTimer = null;
   }
 }
 
-export { init };
+function startInviteTimer() {
+  if (state.inviteTimer) return;
+  state.inviteTimer = setInterval(() => {
+    if (!appSuspended && document.visibilityState === 'visible' && state.screen === 'home') void loadGameInvites();
+  }, 5000);
+}
+
+/** 离开奶家争霸页面：断开会客厅之外的房间 SSE、停掉轮询与动画帧，不再占用网络与主线程。 */
+function suspend() {
+  if (appSuspended) return;
+  appSuspended = true;
+  closeEvents();
+  stopInviteTimer();
+  if (mapCenterRaf) { cancelAnimationFrame(mapCenterRaf); mapCenterRaf = 0; }
+  if (mapPan.raf) { cancelAnimationFrame(mapPan.raf); mapPan.raf = 0; }
+  if (mapPan.inertiaRaf) { cancelAnimationFrame(mapPan.inertiaRaf); mapPan.inertiaRaf = 0; }
+  if (state.splashTimer) { clearTimeout(state.splashTimer); state.splashTimer = null; }
+  if (state.leaving) state.leaving = false;
+}
+
+async function enterRoomFromLink(code) {
+  const target = String(code || '').trim().toUpperCase();
+  if (!target || state.room?.id === target) return;
+  if (state.room) {
+    await leaveRoom();
+  }
+  const codeInput = $('#joinCode');
+  if (codeInput) codeInput.value = target;
+  await joinRoom(target);
+}
+
+/** 返回奶家争霸页面：若链接带有新房间码（如从「通知」同意邀请）先进入该房间，否则恢复房间 SSE 与首页邀请轮询。 */
+async function resume() {
+  if (!appSuspended) return;
+  appSuspended = false;
+  const urlRoom = String(new URLSearchParams(location.search).get('room') || '').trim().toUpperCase();
+  if (urlRoom && state.room?.id !== urlRoom) {
+    await enterRoomFromLink(urlRoom);
+    startInviteTimer();
+    return;
+  }
+  if (state.room) connectEvents(state.room.id);
+  startInviteTimer();
+  if (state.screen === 'home') void loadGameInvites();
+  else if (state.screen === 'game') scheduleMapRecentering();
+}
+
+export { init, suspend, resume };

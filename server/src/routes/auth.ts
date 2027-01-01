@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
-  buildSessionCookie, clearSessionCookie, isSecureRequest, loginUser, registerUser, resolveSessionUser,
+  buildSessionCookie, changePassword, clearSessionCookie, isSecureRequest, loginUser, registerUser, requireAuth,
+  resolveSessionUser,
 } from '../services/authService.js';
 import { deleteGuestAccount, guestLogin } from '../services/guestService.js';
 import { isGuestEntryEnabled } from '../services/settingsService.js';
@@ -53,6 +54,16 @@ authRouter.post('/guest', async (req, res) => {
     .status(201)
     .setHeader('Set-Cookie', buildSessionCookie(result.token, { secure: isSecureRequest(req) }))
     .json({ user: result.user });
+});
+
+/** 修改密码：需登录，校验当前密码；成功后旧会话失效并用新会话版本重签当前 Cookie。 */
+authRouter.post('/change-password', requireAuth, async (req, res) => {
+  if (tooManyAttempts(req, 'change-password', 10, 10 * 60 * 1000)) throw tooMany('尝试次数过多，请稍后再试。');
+  const result = await changePassword(req.user!.id, req.body || {});
+  res
+    .status(200)
+    .setHeader('Set-Cookie', buildSessionCookie(result.token, { secure: isSecureRequest(req) }))
+    .json({ ok: true });
 });
 
 authRouter.post('/logout', async (req, res) => {

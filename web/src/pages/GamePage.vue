@@ -1,19 +1,41 @@
 <script setup lang="ts">
-import { onMounted } from 'vue';
+import { onActivated, onDeactivated, onMounted } from 'vue';
 import '../styles/fonts-game.css';
 import '../styles/styles.css';
 import '../styles/medieval.css';
 
 defineOptions({ name: 'GamePage' });
 
+type GameModule = {
+  init: () => Promise<void>;
+  suspend: () => void;
+  resume: () => Promise<void> | void;
+};
+
 let started = false;
+let pageActive = true;
+let gameMod: GameModule | null = null;
 
 onMounted(async () => {
-  const mod = (await import('../legacy/game.js')) as { init: () => Promise<void> };
+  const mod = (await import('../legacy/game.js')) as unknown as GameModule;
+  gameMod = mod;
   if (!started) {
     started = true;
     await mod.init();
   }
+  // 加载期间若已离开页面，立即暂停，避免在后台运行
+  if (!pageActive) mod.suspend();
+});
+
+// 页面被 KeepAlive 缓存：离开时暂停房间 SSE / 轮询 / 动画帧，返回时按需恢复
+onActivated(() => {
+  pageActive = true;
+  if (gameMod && started) void gameMod.resume();
+});
+
+onDeactivated(() => {
+  pageActive = false;
+  gameMod?.suspend();
 });
 </script>
 

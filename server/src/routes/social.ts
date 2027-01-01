@@ -129,7 +129,11 @@ socialRouter.post('/profile', async (req: Request, res: Response) => {
 });
 
 socialRouter.post('/friends/request', async (req, res) => {
-  res.json(await social.requestFriend(req.user!.id, req.body?.code, req.body?.note));
+  res.json(await social.requestFriend(req.user!.id, req.body?.code, req.body?.note, req.body?.userId));
+});
+
+socialRouter.get('/users/:id', async (req, res) => {
+  res.json(await social.getPublicProfile(req.user!.id, String(req.params.id || '')));
 });
 
 socialRouter.post('/friends/respond', async (req, res) => {

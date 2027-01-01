@@ -39,7 +39,7 @@ watch(
     if (userId && connect) {
       void chat.init(userId);
       // 空闲时预取四个 Tab 页，切换底部导航不再等分包下载
-      prefetchSoon(['/chat', '/fun', '/me', '/'], 700);
+      prefetchSoon(['/chat', '/fun', '/notifications', '/me', '/'], 700);
     } else if (!userId) chat.stop();
   },
   { immediate: true },

@@ -2,7 +2,7 @@ import { createApp } from 'vue';
 import { createPinia } from 'pinia';
 import App from './App.vue';
 import { router } from './router';
-import { prefetchGameRuntime, prefetchPath } from './lib/prefetch';
+import { prefetchPath } from './lib/prefetch';
 
 createApp(App).use(createPinia()).use(router).mount('#app');
 
@@ -16,7 +16,6 @@ function handleIntent(event: Event): void {
   const url = new URL(anchor.href, window.location.href);
   if (url.origin !== window.location.origin) return;
   prefetchPath(url.pathname);
-  if (url.pathname === '/game') prefetchGameRuntime();
 }
 window.addEventListener('pointerover', handleIntent, { passive: true });
 window.addEventListener('touchstart', handleIntent, { passive: true });

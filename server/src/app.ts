@@ -51,8 +51,12 @@ export function createApp(): express.Express {
         } else if (/\.(?:mp3|m4a|ogg|wav)$/i.test(base)) {
           // 奶歌内置音频：30 天缓存，支持 Range 拖动播放
           res.setHeader('Cache-Control', 'public, max-age=2592000');
-        } else if (/\.(?:woff2|mp4|webp|jpe?g|png|svg)$/i.test(base)) {
-          // public/ 下原样拷贝的字体、视频、古画与图标：缓存 7 天
+        } else if (base.toLowerCase().endsWith('.woff2')) {
+          // opt/ 下的字体切片文件名自带内容哈希（mashan-title-71599232.woff2 等）：
+          // 内容变更必然换文件名，可放心一年不可变缓存，避免重复访问重新下载几百 KB 字体
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        } else if (/\.(?:mp4|webp|jpe?g|png|svg)$/i.test(base)) {
+          // public/ 下原样拷贝的视频、古画与图标（文件名不含哈希，内容可能被替换）：缓存 7 天
           res.setHeader('Cache-Control', 'public, max-age=604800');
         } else {
           res.setHeader('Cache-Control', 'no-cache');

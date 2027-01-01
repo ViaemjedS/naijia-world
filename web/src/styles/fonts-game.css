@@ -1,4 +1,7 @@
-/* 按页面裁剪的字体子集（构建脚本自动生成，勿手改） */
+/* 按页面裁剪的字体子集（构建脚本自动生成，勿手改）
+ * Ma Shan Zheng 两片只保留 --brush 实际渲染的固定文案用字（奶家争霸/奶 家 世 界/四门并起，谁与争锋？/四门远征图），
+ * 字形取自原切片文件精裁，渲染观感与裁剪前一致；.runtime/subset-mashan.py 可重生成。
+ */
 @font-face {
   font-family: 'IM Fell English SC';
   font-style: normal;
@@ -7,22 +10,21 @@
   src: url('/assets/fonts/opt/imfell-0708fa1624.woff2') format('woff2');
   unicode-range: U+20-7e, U+b7, U+2014, U+2018-2019, U+201c-201d, U+2026;
 }
-
 @font-face {
   font-family: 'Ma Shan Zheng';
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url('/assets/fonts/opt/mashan-7159923200.woff2') format('woff2');
-  unicode-range: U+20-5b, U+5d-7d, U+b7, U+d7, U+2013-2014, U+2018-2019, U+201c-201d, U+2022, U+2026, U+2190, U+2192, U+21a9, U+2212, U+2316, U+25b4, U+25be, U+2605, U+2694, U+2709, U+2728, U+3001-3002, U+300a-300d, U+4e00-4e01, U+4e07, U+4e09-4e0b, U+4e0d-4e0e, U+4e11, U+4e13-4e14, U+4e16, U+4e1c, U+4e24-4e25, U+4e2a, U+4e2d, U+4e30, U+4e34, U+4e3a-4e3b, U+4e48, U+4e4b, U+4e5f-4e60, U+4e86, U+4e89, U+4e8b-4e8c, U+4e8e, U+4e91-4e92, U+4ea4-4ea5, U+4ea7, U+4eab, U+4eae, U+4eba, U+4ec0, U+4ec5, U+4ecd-4ece, U+4ed3, U+4ed6, U+4ee4-4ee5, U+4eec, U+4ef6, U+4efb, U+4efd, U+4eff, U+4f1a, U+4f24, U+4f46, U+4f4d-4f4f, U+4f53, U+4f55, U+4f59, U+4f5c, U+4f60, U+4f7f, U+4f8b, U+4f9b, U+4fb5, U+4fbf, U+4fdd, U+503c, U+5077, U+507f, U+50cf, U+5148-5149, U+514b, U+514d, U+5154, U+5165, U+5168, U+516c, U+5170-5171, U+5173, U+5175-5176, U+5185, U+518c-518d, U+5199, U+519b-519c, U+51b2-51b3, U+51c6, U+51fa-51fb, U+5206-5207, U+5219, U+521b, U+5229, U+5230, U+5236-5237, U+523a-523b, U+524d, U+5269, U+529b, U+529f-52a1, U+52a8, U+52b2, U+52bf, U+52df, U+5305, U+5316-5317, U+5320, U+533a, U+5341, U+5347-5348, U+534a, U+534f, U+5355, U+5357, U+535a, U+5360, U+536f, U+5373, U+5377, U+5385, U+539f, U+53bb, U+53c2, U+53ca-53cd, U+53d1, U+53d6-53d8, U+53e3-53e4, U+53e6, U+53ea, U+53ec, U+53ef, U+53f3, U+53f6-53f8, U+5404, U+5408, U+540c-540e, U+5411, U+541b, U+5427, U+542b, U+542f, U+5439, U+544a, U+548c, U+54c1, U+54cd, U+54fa, U+5546, U+5668, U+56db, U+56de, U+56e0, U+56ed, U+56fa, U+56fd-56fe, U+5706, U+5708, U+5723, U+5728, U+5730, U+573a, U+5740, U+5747, U+578b, U+5792, U+57ce, U+57df, U+5821, U+5883, U+589e, U+58eb, U+5904, U+5907, U+590d, U+5916, U+591a, U+591c, U+5927, U+5929, U+592b, U+5931, U+593a, U+5954, U+5976, U+597d, U+5982, U+59cb, U+5a01, U+5a49, U+5b50, U+5b57-5b58, U+5b83, U+5b88-5b89, U+5b8c, U+5b9a, U+5b9c, U+5ba2-5ba3, U+5bb6, U+5bb9, U+5bc5-5bc6, U+5bf8-5bf9, U+5bfc, U+5c01, U+5c06, U+5c11, U+5c1a, U+5c31, U+5c3a, U+5c3c, U+5c40, U+5c42, U+5c49, U+5c4f, U+5c55, U+5c5e, U+5cad, U+5cb3, U+5de5, U+5dee, U+5df1-5df3, U+5e03, U+5e08, U+5e26, U+5e2d, U+5e45, U+5e55, U+5e73-5e74, U+5e76, U+5e7c, U+5e94-5e95, U+5ea6-5ea7, U+5ead, U+5efa, U+5f00, U+5f08, U+5f0f, U+5f20, U+5f39-5f3a, U+5f52-5f53, U+5f55, U+5f71, U+5f7c, U+5f80-5f81, U+5f85, U+5f88, U+5f97, U+5fa1, U+5fbd, U+5fc5, U+5feb, U+5ffd, U+6001, U+6027, U+603b, U+6062, U+606f, U+60e8, U+60f3, U+610f, U+611f, U+620c, U+6210, U+6216, U+6218, U+6237, U+623f-6240, U+624b, U+624d-624e, U+6253, U+6267, U+6269, U+6270, U+627f, U+628a, U+6295, U+62a4-62a5, U+62bd, U+62d2-62d3, U+62d6, U+62db, U+62e5, U+62e9, U+62ff, U+6301-6302, U+6307, U+6309, U+6311, U+6325, U+635f, U+6362, U+636e, U+6392, U+63a5, U+63a7, U+63d0, U+63f4, U+642c, U+64a4, U+6512, U+652f, U+6536, U+6539, U+653b, U+653e, U+6548, U+654c, U+654f, U+6570, U+6574, U+6587, U+6597, U+65ad, U+65af-65b0, U+65b9, U+65e0, U+65f6, U+660e, U+6613, U+661f, U+662f, U+663e, U+665a, U+6668, U+6682, U+6696, U+66f4, U+6700, U+6709, U+670b, U+670d, U+671f, U+6728, U+672a, U+672c, U+672f, U+673a, U+6743, U+6751, U+675f, U+6761, U+6765, U+677f, U+679c, U+67e5, U+6807, U+680f, U+6821, U+6839, U+683c, U+6842, U+6851, U+68a8, U+68cb, U+6a21, U+6a2a, U+6b21, U+6b63-6b64, U+6bb5, U+6bcf, U+6bd4, U+6bef, U+6c11, U+6c42, U+6c50, U+6c9f, U+6ca1, U+6cbb, U+6cbf, U+6cc9, U+6cd5, U+6ce8, U+6d1e, U+6d3e, U+6d41, U+6d6a, U+6d77, U+6d88, U+6df1, U+6e05, U+6e7e, U+6e90, U+6eda, U+6ee1, U+6f14, U+6f5c, U+6f6e, U+706b, U+7075, U+7089, U+70b9, U+7247-7248, U+724c, U+725b, U+7269, U+72af, U+72d7, U+732a, U+732e, U+7334, U+738b, U+73a9, U+73b0, U+73ca, U+7403, U+7406, U+745a, U+751f, U+7528, U+7531, U+7533, U+753b, U+754c, U+7559, U+7565, U+767d-767e, U+7684, U+76ae, U+76ca, U+76d6, U+76d8, U+76df, U+76ee, U+76f8, U+7701, U+770b, U+771f, U+77ac, U+77b0, U+77e5, U+77ed, U+7801, U+7814, U+7834, U+786e, U+793a, U+793c, U+795e, U+796d, U+7981, U+79bb, U+79d8, U+79ef-79f0, U+79fb, U+7a0b, U+7a0d, U+7a3b, U+7a76, U+7a7a, U+7a7f, U+7a83, U+7a97, U+7acb, U+7ad9, U+7ae0, U+7aef, U+7b26, U+7b2c, U+7b49, U+7b51, U+7b56, U+7b7e, U+7b80, U+7b97, U+7c7b, U+7cae, U+7d2f, U+7ea2, U+7ea6-7ea7, U+7eaa, U+7eb5, U+7eb8-7eb9, U+7ebf, U+7ec6, U+7ec8, U+7ecf, U+7ed3, U+7ed9, U+7edf, U+7ee7, U+7eed, U+7f72, U+7f8a, U+7f8e, U+7fa4, U+8001, U+8005;
+  src: url('/assets/fonts/opt/mashan-title-71599232.woff2') format('woff2');
+  unicode-range: U+4e0e, U+4e16, U+4e89, U+56db, U+56fe, U+5976, U+5bb6, U+5e76, U+5f81, U+754c;
 }
 @font-face {
   font-family: 'Ma Shan Zheng';
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url('/assets/fonts/opt/mashan-d5fef98672.woff2') format('woff2');
-  unicode-range: U+8017, U+804a, U+8054, U+8096, U+80b2, U+80cc, U+80dc, U+80fd, U+8131, U+81ea, U+81f3, U+822a, U+8272, U+827a, U+8282, U+82b1, U+82d4, U+82e5, U+8349, U+8352, U+83b7, U+83dc, U+8424-8425, U+843d, U+85cf, U+864e, U+86c7, U+8715, U+871c, U+8721, U+884c, U+8865, U+886c, U+88ad, U+897f, U+8981, U+8986, U+89c1-89c2, U+89c4, U+89c6, U+89c9, U+89d2, U+89e3, U+89e6, U+8ba1-8ba2, U+8ba4, U+8ba9, U+8bae, U+8bb0, U+8bbe, U+8bc9, U+8bd5, U+8bdd, U+8be5, U+8bf4, U+8bf7-8bf8, U+8bfb, U+8c01, U+8c03, U+8c08, U+8c61, U+8c8c, U+8d25-8d26, U+8d38-8d39, U+8d44, U+8d70, U+8d77, U+8d8a, U+8db3, U+8df3, U+8f6e, U+8f7d, U+8f83, U+8f93, U+8fb0, U+8fbe, U+8fc7, U+8fd0-8fd1, U+8fd4, U+8fd8-8fd9, U+8fdb-8fdc, U+8fde, U+9000-9002, U+9009, U+901a, U+901f-9020, U+9053, U+9057, U+9063, U+9080, U+90a6, U+90bb, U+90e8, U+90fd, U+9149, U+91cc-91cd, U+91cf, U+949f, U+94ae, U+94c3, U+94fe, U+9501, U+950b, U+952e, U+9547, U+957f, U+95e8, U+95ed, U+95f2, U+95f4, U+9608, U+961f, U+9632, U+9635-9636, U+964d, U+9650, U+9664, U+968f-9690, U+9698-9699, U+96c6, U+96ea, U+96fe, U+9700, U+971c, U+971e, U+9738, U+9752, U+9762, U+97f3, U+9875-9876, U+9879, U+987b, U+9886, U+989d, U+98ce, U+98df, U+9986, U+9996, U+9999, U+9a6c, U+9a7b, U+9a91, U+9a9a, U+9ad8, U+9e1f, U+9e21, U+9ea6, U+9f20, U+9f99, U+fe0f, U+ff08-ff09, U+ff0b-ff0c, U+ff1a-ff1b, U+ff1f, U+1f350, U+1f3c6, U+1f3d7-1f3d8, U+1f3db, U+1f3f4, U+1f409, U+1f40d, U+1f410, U+1f414, U+1f42d-1f430, U+1f432, U+1f434-1f437, U+1f480, U+1f4dc, U+1f54a, U+1f6d1, U+1f6e1, U+1f91d;
+  src: url('/assets/fonts/opt/mashan-title-d5fef986.woff2') format('woff2');
+  unicode-range: U+8c01, U+8d77, U+8fdc, U+950b, U+95e8, U+9738, U+ff0c, U+ff1f;
 }
 @font-face {
   font-family: 'ZCOOL XiaoWei';

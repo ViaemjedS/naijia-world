@@ -186,9 +186,11 @@ npm run admin -- reset-password <新密码>      # 直接带参数重置（密�
 ## 性能优化
 
 - **游戏页字体**：曾做过子集离线重裁（900KB→257KB），但用户确认**整体回退**到原始字体切片（观感优先，原 `fonts-game.css` 5 个 `@font-face` 块与对应 woff2 已恢复原样，`medieval.css` 字体变量未动）。子集重裁工具流程仍记录在案（fontsource 全量字体 + fontTools，`pyftsubset --flavor=woff2`），将来若要再裁可复用；`scripts/build-fonts.mjs` 已标过时勿跑。保留的相关优化：portal 字体独立家族名 `Ma Shan Zheng Portal` / `ZCOOL XiaoWei Portal`（防止路由预取把趣物页字体注入游戏页重复下载 215KB）。
+- **毛笔字切片零风险精裁（2027-01-02）**：`--brush`（Ma Shan Zheng）只渲染 4 处固定文案（「奶家争霸」「奶 家 世 界」「四门并起，谁与争锋？」「四门远征图」，全部硬编码在 `GamePage.vue` / `game.js`，已逐一核对无动态内容），两个旧切片 303KB 精裁为 `mashan-title-71599232.woff2` + `mashan-title-d5fef986.woff2` 共 **7KB**——同一字体文件只删从未显示的字形，改前后截图逐像素对比一致（差异仅为访客昵称数字）。ZCOOL 正文切片**不动**（玩家昵称等动态内容用它渲染，裁了会改变部分昵称的回退字体）。重生成脚本 `.runtime/subset-mashan.py`。`/game` 字体 628KB → 323KB，慢链路（线上实测 ~10KB/s）加载时间约减半。
 - **字体按页面隔离**：`fonts-portal.css`（趣物页序章 CG 用）改用独立家族名 `Ma Shan Zheng Portal` / `ZCOOL XiaoWei Portal`（在 `CgOverlay.vue` 的 `--brush/--display` 引用），导入从 `CgOverlay.vue` 移到 `FunPage.vue`。此前路由预取会把趣物页 CSS 注入游戏页，同名家族触发 portal 大切片（215KB）在游戏页重复下载。
 - **序章 CG 视频重压**：两段 12 秒视频从 9.4/16.7 Mbps 超码压到 CRF 25（14.3MB→3.3MB、25.3MB→4.7MB，合计 39.6MB→8MB），并加 `+faststart`（moov 前置，可边下边播）；抽帧对比画质无可见差异。
 - **`switchScreen` 强制布局修复**：`web/src/legacy/game.js` 的屏幕切换此前在渲染完 575 个节点后读 `window.scrollY` 触发强制同步布局（CPU×4 下 115ms 长任务），改为被动 scroll 监听缓存滚动位置后再读。
+- **静态资源缓存分级（2027-01-02）**：`app.ts` 中带内容哈希文件名的 woff2 字体切片从 7 天缓存改为**一年 immutable**（内容变更必换文件名，可放心长缓存），避免 7 天后重复访问重新下载数百 KB 字体；mp4 / 图片（文件名无哈希）保持 7 天。`scripts/deploy-server.sh` 的 nginx 443 增加 `http2`（下次部署生效，减少 HTTP/1.1 每域名 6 连接的并发排队）。线上实测：中→雅加达链路下载字体仅 ~10KB/s，231KB 切片需 22.7 秒——字体瘦身与长缓存是慢链路体验的关键。
 - **清理死 CSS 引用**：`styles.css` 中 5 处引用早已不存在的 `faction-*.jpg` / `hero-mascots.jpg`（重构时删除）已清理，消除无效请求与构建警告；视觉由 `medieval.css` 的 SVG 纹章与渐变承担，无变化。
 - 实测（本地 4188，手机 390×844 冷缓存）：`/game` 首屏传输 1495KB → 920KB；地图点击选中 17–73ms（CPU×4），进对局一次性布局约 100–150ms 属正常开销。
 

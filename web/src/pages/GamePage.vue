@@ -33,25 +33,13 @@ onMounted(async () => {
         </div>
       </header>
 
+      <div id="gameInvites" class="game-invites" aria-live="polite"></div>
+
       <main class="home-main">
-        <div id="gameInvites" class="game-invites" aria-live="polite"></div>
         <section class="hero-copy">
           <div class="eyebrow"><span>奶家争霸</span><span>2–4 人联机</span><span>阵营策略</span><span>约 25 分钟</span></div>
           <h1>四门并起，<br><em>谁与争锋？</em></h1>
           <p class="hero-lead">前三个回合经营、结盟、布阵；战争解禁后，每一道盟约都可能改写王座归属。选择你的阵营，用自己的方式拿下圣所。</p>
-
-          <div class="hero-visual-card">
-            <img class="hero-visual-img" src="/assets/art/venice-1500.webp" alt="1500 年《威尼斯鸟瞰图》木刻版画，海湾与城邦的古老地图">
-            <div class="hero-visual-shade"></div>
-            <div class="hero-visual-label"><span>四门远征图</span><small>木刻古地图 · 威尼斯 1500</small></div>
-            <div id="factionShowcase" class="faction-showcase" aria-label="四大阵营"></div>
-          </div>
-
-          <div class="home-highlights">
-            <div><span class="mini-icon green"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-wheat" /></svg></span><strong>和平拓荒</strong><small>前 3 回合只发展，不交战</small></div>
-            <div><span class="mini-icon coral"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-dove" /></svg></span><strong>使者外交</strong><small>互不侵犯、贸易与正式同盟</small></div>
-            <div><span class="mini-icon plum"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-crossed-swords" /></svg></span><strong>圣所争夺</strong><small>连续守住两回合即可称王</small></div>
-          </div>
         </section>
 
         <section class="entry-card">
@@ -83,6 +71,21 @@ onMounted(async () => {
           <button class="link-btn" type="button" data-action="create-online-room">＋ 创建真人联机房间</button>
           <div class="entry-foot"><span>已登录领主可入席</span><span>对局结束即销毁房间数据</span><span>支持断线重连</span></div>
         </section>
+
+        <div class="hero-art">
+          <div class="hero-visual-card">
+            <img class="hero-visual-img" src="/assets/art/venice-1500.webp" alt="1500 年《威尼斯鸟瞰图》木刻版画，海湾与城邦的古老地图">
+            <div class="hero-visual-shade"></div>
+            <div class="hero-visual-label"><span>四门远征图</span><small>木刻古地图 · 威尼斯 1500</small></div>
+            <div id="factionShowcase" class="faction-showcase" aria-label="四大阵营"></div>
+          </div>
+
+          <div class="home-highlights">
+            <div><span class="mini-icon green"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-wheat" /></svg></span><strong>和平拓荒</strong><small>前 3 回合只发展，不交战</small></div>
+            <div><span class="mini-icon coral"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-dove" /></svg></span><strong>使者外交</strong><small>互不侵犯、贸易与正式同盟</small></div>
+            <div><span class="mini-icon plum"><svg class="ic" aria-hidden="true"><use href="/assets/icons.svg#i-crossed-swords" /></svg></span><strong>圣所争夺</strong><small>连续守住两回合即可称王</small></div>
+          </div>
+        </div>
       </main>
 
       <footer class="home-footer">

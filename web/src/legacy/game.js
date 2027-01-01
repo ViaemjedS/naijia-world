@@ -281,11 +281,17 @@ function applyServerState(data) {
   switchScreen();
 }
 
+let lastScreenName = null;
 function switchScreen() {
   $('#homeScreen').classList.toggle('hidden', state.screen !== 'home');
   $('#lobbyScreen').classList.toggle('hidden', state.screen !== 'lobby');
   $('#gameScreen').classList.toggle('hidden', state.screen !== 'game');
-  window.scrollTo({ top: 0, behavior: 'instant' });
+  document.body.classList.toggle('gj-lobby', state.screen === 'lobby');
+  // 只有真正切换屏幕且当前已滚动时才重置滚动；首屏未滚动时不调用，避免强制同步布局卡顿
+  if (lastScreenName !== state.screen && (window.scrollY || document.documentElement.scrollTop || document.body.scrollTop)) {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+  lastScreenName = state.screen;
 }
 
 const DRAWER_TITLES = { orders: '领地部署', tactics: '生肖手牌', log: '战报纪事', realm: '诸国势力', chat: '营地闲谈' };
@@ -300,13 +306,35 @@ function closeDrawer() {
   updateDrawerUI();
   renderDock();
 }
+let mapCenterRaf = 0;
+function centerMapOnSelected(force = false) {
+  const selected = state.selectedNode !== null ? nodeById(state.selectedNode) : null;
+  if (!selected) return;
+  const key = `${selected.id}:${state.drawerOpen ? 1 : 0}:${window.innerWidth}x${window.innerHeight}`;
+  if (!force && state.lastCenteredNode === key) return;
+  state.lastCenteredNode = key;
+  const wrap = $('#mapWrap');
+  if (!wrap) return;
+  const maxScrollX = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
+  const maxScrollY = Math.max(0, wrap.scrollHeight - wrap.clientHeight);
+  const targetX = clamp((selected.x / MAP_W) * wrap.scrollWidth - wrap.clientWidth / 2, 0, maxScrollX);
+  const targetY = clamp((selected.y / MAP_H) * wrap.scrollHeight - wrap.clientHeight / 2, 0, maxScrollY);
+  wrap.scrollTo({ left: targetX, top: targetY, behavior: 'auto' });
+}
+function scheduleMapRecentering() {
+  if (mapCenterRaf) return;
+  mapCenterRaf = requestAnimationFrame(() => {
+    mapCenterRaf = 0;
+    if (state.screen === 'game' && state.game && !state.modalName) centerMapOnSelected(false);
+  });
+}
 function updateDrawerUI() {
   const screen = $('#gameScreen');
   if (screen) screen.classList.toggle('drawer-open', Boolean(state.drawerOpen));
   const title = $('#drawerTitle');
   if (title) title.textContent = DRAWER_TITLES[state.activeTab] || '指挥';
-  // 抽屉开合会改变地图可见区域（手机端抽屉盖在底部），重新居中当前据点，避免被抽屉挡住
-  if (state.screen === 'game' && state.game && !state.modalName) renderMap();
+  // 抽屉开合只改变可见区域，调度一次轻量居中；不重建整张 SVG 地图
+  if (state.screen === 'game' && state.game && !state.modalName) scheduleMapRecentering();
 }
 
 function connectEvents(roomId) {
@@ -354,6 +382,8 @@ function applyChatEvent(data) {
     const box = $('#lobbyChatMessages');
     if (box) {
       appendChatMessageTo(box, message);
+      box.dataset.count = String(list.length);
+      box.dataset.lastId = String(message.id ?? '');
       const count = $('#lobbyChatCount');
       if (count) count.textContent = `${list.length}/80`;
     }
@@ -606,6 +636,7 @@ function resetRoomLocal() {
   state.drawerOpen = false; state.unreadChat = 0;
   state.chatDraft = ''; state.chatFocused = false;
   state.lobbyChatDraft = ''; state.lobbyChatFocused = false;
+  state.lobbyKey = null; state.lobbyChatVersion = null;
   state.leaving = false;
   const url = new URL(location.href);
   url.searchParams.delete('room');
@@ -614,13 +645,8 @@ function resetRoomLocal() {
 
 // ---------- Lobby ----------
 
-function renderLobby() {
+function lobbySections() {
   const room = state.room;
-  const prevChatInput = $('#lobbyChatInput');
-  if (prevChatInput) {
-    state.lobbyChatDraft = prevChatInput.value;
-    state.lobbyChatFocused = document.activeElement === prevChatInput;
-  }
   const viewer = room.members.find((m) => m.id === state.viewerId);
   const isHost = room.hostId === state.viewerId;
   const slots = [];
@@ -678,20 +704,62 @@ function renderLobby() {
   else if (room.members.length < room.maxPlayers) note = `<strong>还差 ${room.maxPlayers - room.members.length} 位领主。</strong> 把房间码或邀请链接发给朋友。`;
   else note = '<strong>所有领主已经就位。</strong> 确认阵营后即可开始对局。';
 
-  $('#lobbyMain').innerHTML = `<div class="lobby-shell">
+  const actionsHtml = `<div class="lobby-note">${note}</div>
+        <div class="lobby-actions">
+          <button type="button" class="ghost-btn" data-action="open-invite-modal">${ic('linked-rings')} 邀请好友</button>
+          <button type="button" class="ghost-btn" data-action="copy-invite-link">${ic('linked-rings')} 复制邀请链接</button>
+          ${isHost ? `<button type="button" class="primary-btn" data-action="start-game" ${readyToStart ? '' : 'disabled'}>${ic('crossed-swords')} ${room.aiFill ? '开始对局' : '开始联机对局'}</button>` : '<button type="button" class="ghost-btn lobby-wait-btn" disabled>等待房主开始…</button>'}
+        </div>`;
+
+  return { seatHtml, actionsHtml };
+}
+
+function renderLobby() {
+  const room = state.room;
+  if (!room) return;
+  const prevChatInput = $('#lobbyChatInput');
+  let chatFocusedNow = false;
+  if (prevChatInput) {
+    state.lobbyChatDraft = prevChatInput.value;
+    state.lobbyChatFocused = document.activeElement === prevChatInput;
+    chatFocusedNow = state.lobbyChatFocused;
+  }
+  const { seatHtml, actionsHtml } = lobbySections();
+  const key = `${room.id}:${room.maxPlayers}:${room.aiFill ? 1 : 0}`;
+  const existing = $('#lobbyShell');
+  // 房间结构未变时只更新席位与操作区，保留聊天 DOM、输入框焦点与滚动位置
+  if (existing && state.lobbyKey === key) {
+    const seats = $('#lobbySeats');
+    if (seats) seats.innerHTML = seatHtml;
+    const bottom = $('#lobbyBottom');
+    if (bottom) bottom.innerHTML = actionsHtml;
+    const codeEl = existing.querySelector('.code-box strong');
+    if (codeEl) codeEl.textContent = room.id;
+    if (state.lobbyChatVersion !== room.chatVersion) updateLobbyChatOnly();
+    else {
+      const count = $('#lobbyChatCount');
+      if (count) count.textContent = `${(room.chat || []).length}/80`;
+    }
+    state.lobbyChatVersion = room.chatVersion;
+    if (chatFocusedNow) {
+      const input = $('#lobbyChatInput');
+      if (input && document.activeElement !== input) {
+        input.focus({ preventScroll: true });
+        input.setSelectionRange(input.value.length, input.value.length);
+      }
+    }
+    return;
+  }
+
+  $('#lobbyMain').innerHTML = `<div id="lobbyShell" class="lobby-shell">
     <div class="lobby-head">
       <div><span class="lobby-kicker">${room.aiFill ? '快速试玩房间' : '真人联机房间'} · ${room.maxPlayers} 人局</span><h1>选择阵营，准备落子</h1><p>前 3 回合不能互相进攻，这段时间用来扩张、发展专属建筑和派遣使者。</p></div>
       <button type="button" class="code-box" data-action="copy-room-code" title="点击复制房间码"><small>房间码 · 点击复制</small><strong>${room.id}</strong><span>邀请链接已写入当前地址</span></button>
     </div>
     <div class="lobby-body">
-      <div class="seats-grid" style="--seat-cols:${Math.min(room.maxPlayers, 4)}">${seatHtml}</div>
-      <div class="lobby-bottom">
-        <div class="lobby-note">${note}</div>
-        <div class="lobby-actions">
-          <button type="button" class="ghost-btn" data-action="open-invite-modal">${ic('linked-rings')} 邀请好友</button>
-          <button type="button" class="ghost-btn" data-action="copy-invite-link">${ic('linked-rings')} 复制邀请链接</button>
-          ${isHost ? `<button type="button" class="primary-btn" data-action="start-game" ${readyToStart ? '' : 'disabled'}>${ic('crossed-swords')} ${room.aiFill ? '开始对局' : '开始联机对局'}</button>` : '<button type="button" class="ghost-btn" disabled>等待房主开始…</button>'}
-        </div>
+      <div id="lobbySeats" class="seats-grid" style="--seat-cols:${Math.min(room.maxPlayers, 4)}">${seatHtml}</div>
+      <div id="lobbyBottom" class="lobby-bottom">
+        ${actionsHtml}
       </div>
       <aside class="lobby-chat" aria-label="准备阶段聊天">
         <div class="lobby-chat-head"><strong>${ic('chat-bubble')} 备战闲谈</strong><span id="lobbyChatCount">${(room.chat || []).length}/80</span></div>
@@ -704,6 +772,14 @@ function renderLobby() {
       </aside>
     </div>
   </div>`;
+  state.lobbyKey = key;
+  state.lobbyChatVersion = room.chatVersion;
+  const chatBox = $('#lobbyChatMessages');
+  if (chatBox) {
+    const messages = room.chat || [];
+    chatBox.dataset.count = String(messages.length);
+    chatBox.dataset.lastId = String(messages[messages.length - 1]?.id ?? '');
+  }
   requestAnimationFrame(() => {
     const box = $('#lobbyChatMessages');
     if (box) box.scrollTop = box.scrollHeight;
@@ -826,7 +902,11 @@ function renderGame() {
   }
 
   renderMap();
-  renderPanel();
+  if (state.drawerOpen || state.pendingMove) renderPanel();
+  else {
+    renderDock();
+    updateChatTabNotice();
+  }
   if (state.pendingMove) renderTroopPicker();
   updateDrawerUI();
 }
@@ -834,9 +914,50 @@ function renderGame() {
 const MAP_W = 960;
 const MAP_H = 680;
 
+function patchMapState(selected, targetCandidates) {
+  const svg = $('#mapSvg');
+  if (!svg) return;
+  svg.querySelectorAll('#mapNodes .node-group').forEach((g) => {
+    const id = Number(g.dataset.nodeId);
+    const node = nodeById(id);
+    const targetable = targetCandidates.has(id);
+    g.classList.toggle('selected', selected?.id === id);
+    g.classList.toggle('targetable', targetable);
+    g.classList.toggle('attack-target', Boolean(targetable && node?.owner && node.owner !== state.viewerId));
+    g.classList.toggle('no-pointer', Boolean(state.targeting && !targetable));
+  });
+  svg.querySelectorAll('#mapEdges .map-edge').forEach((path) => {
+    const a = Number(path.dataset.ea);
+    const b = Number(path.dataset.eb);
+    const na = nodeById(a);
+    const nb = nodeById(b);
+    let cls = 'map-edge';
+    if (na && nb && na.owner && na.owner === nb.owner) cls += ` edge-owned-${playerById(na.owner)?.faction || ''}`;
+    if (selected && (a === selected.id || b === selected.id)) cls += ' edge-active';
+    if (selected && targetCandidates.size) {
+      if (a === selected.id && targetCandidates.has(b)) cls += ' edge-target';
+      if (b === selected.id && targetCandidates.has(a)) cls += ' edge-target';
+    }
+    path.setAttribute('class', cls);
+  });
+}
+
+function updateMapHint() {
+  const hint = $('#mapHint');
+  if (!hint) return;
+  if (state.targeting) {
+    const labels = { move: '选择相邻据点行军或进攻', tunnel: '选择另一座地道口换防', nurture: '选择相邻无主据点进行哺育', steal: '选择相邻敌方据点发动搬运' };
+    hint.textContent = labels[state.targeting.kind] || '请选择高亮据点';
+    hint.classList.remove('hidden');
+  } else {
+    hint.classList.add('hidden');
+  }
+}
+
 function renderMap() {
   const game = state.game;
   const svg = $('#mapSvg');
+  if (!game || !svg) return;
   svg.setAttribute('viewBox', `0 0 ${MAP_W} ${MAP_H}`);
   svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
   svg.classList.toggle('labels-hidden', !state.mapLabels);
@@ -848,6 +969,17 @@ function renderMap() {
   }
   const selected = state.selectedNode !== null ? nodeById(state.selectedNode) : null;
   const targetCandidates = new Set(state.targeting?.candidates || []);
+  // 地图结构只取决于据点数据、地名开关与纹理开关；仅选中/目标变化时只打补丁，不重写整张 SVG
+  const narrow = window.matchMedia('(max-width: 860px)').matches;
+  const mapSig = `${MAP_W}x${MAP_H}:${state.mapLabels ? 1 : 0}:${narrow ? 'n' : 'w'}:${game.nodes.map((n) => `${n.id},${n.owner || ''},${n.troops},${n.building || ''},${n.level || 0},${n.name}`).join(';')}`;
+  if (state.mapSig === mapSig && svg.childElementCount) {
+    patchMapState(selected, targetCandidates);
+    updateMapHint();
+    centerMapOnSelected(false);
+    return;
+  }
+  state.mapSig = mapSig;
+
   const edgesHtml = game.nodes.flatMap((a) => a.edges.filter((b) => b > a.id).map((b) => {
     const n2 = game.nodes[b];
     let cls = 'map-edge';
@@ -863,7 +995,7 @@ function renderMap() {
     const cx = (a.x + n2.x) / 2 - dy * bend;
     const cy = (a.y + n2.y) / 2 + dx * bend;
     const d = `M ${a.x} ${a.y} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${n2.x} ${n2.y}`;
-    return `<path class="map-edge-ink" d="${d}" /><path class="${cls}" d="${d}" />`;
+    return `<path class="map-edge-ink" d="${d}" /><path class="${cls}" d="${d}" data-ea="${a.id}" data-eb="${b}" />`;
   })).join('');
 
   const shieldPath = 'M -23 -27 L 23 -27 L 23 4 Q 23 21 0 32 Q -23 21 -23 4 Z';
@@ -884,9 +1016,8 @@ function renderMap() {
       <text class="node-building-text" x="-26" y="14.5">${{ dragon: '奶', bull: '堡', rat: '洞', pear: '梨' }[owner?.faction] || '建'}</text>` : '';
     const levelBadge = node.level > 0 ? `<circle class="node-level-bg" cx="-25" cy="-25" r="9" />
       <text class="node-level-text" x="-25" y="-24.5">★</text>` : '';
-    const targetRing = (selectedCls || targetable) ? '' : 'style="display:none"';
     return `<g class="${classes}" data-node-id="${node.id}" style="--node-color:${color};--node-soft:${soft}" transform="translate(${node.x} ${node.y})">
-      <circle class="node-selected-ring" r="45" ${targetRing} />
+      <circle class="node-selected-ring" r="45" />
       <path class="node-shadow" d="${shieldPath}" transform="translate(0 5)" />
       <path class="node-halo" d="${shieldPath}" />
       <path class="node-core" d="${innerShield}" />
@@ -906,7 +1037,7 @@ function renderMap() {
       <pattern id="mapDots" width="26" height="26" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="0.8" fill="#5a4325" opacity="0.09"/></pattern>
     </defs>
     <rect width="960" height="680" fill="url(#parchmentMap)" />
-    <image href="/assets/art/manuscript.webp" x="0" y="0" width="960" height="680" preserveAspectRatio="xMidYMid slice" opacity="0.07" style="mix-blend-mode:multiply" pointer-events="none" />
+    ${narrow ? '' : '<image href="/assets/art/manuscript.webp" x="0" y="0" width="960" height="680" preserveAspectRatio="xMidYMid slice" opacity="0.07" style="mix-blend-mode:multiply" pointer-events="none" />'}
     <rect width="960" height="680" fill="url(#mapDots)" />
     <circle cx="170" cy="150" r="245" fill="#b78a34" opacity="0.1" />
     <circle cx="790" cy="150" r="245" fill="#a44a38" opacity="0.09" />
@@ -934,31 +1065,8 @@ function renderMap() {
     </g>
     <rect width="960" height="680" fill="url(#mapVignette)" pointer-events="none" />`;
 
-  if (selected) {
-    // 选中据点 / 抽屉开合 / 视口变化时，把据点滚到「真正可见的地图区域」中心（手机端抽屉会占掉底部）
-    const centerKey = `${selected.id}:${state.drawerOpen ? 1 : 0}:${window.innerWidth}x${window.innerHeight}`;
-    if (state.lastCenteredNode !== centerKey) {
-      state.lastCenteredNode = centerKey;
-      requestAnimationFrame(() => {
-        const wrap = $('#mapWrap');
-        if (!wrap) return;
-        const maxScrollX = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
-        const maxScrollY = Math.max(0, wrap.scrollHeight - wrap.clientHeight);
-        const targetX = clamp((selected.x / MAP_W) * wrap.scrollWidth - wrap.clientWidth / 2, 0, maxScrollX);
-        const targetY = clamp((selected.y / MAP_H) * wrap.scrollHeight - wrap.clientHeight / 2, 0, maxScrollY);
-        wrap.scrollTo({ left: targetX, top: targetY, behavior: 'smooth' });
-      });
-    }
-  }
-
-  const hint = $('#mapHint');
-  if (state.targeting) {
-    const labels = { move: '选择相邻据点行军或进攻', tunnel: '选择另一座地道口换防', nurture: '选择相邻无主据点进行哺育', steal: '选择相邻敌方据点发动搬运' };
-    hint.textContent = labels[state.targeting.kind] || '请选择高亮据点';
-    hint.classList.remove('hidden');
-  } else {
-    hint.classList.add('hidden');
-  }
+  updateMapHint();
+  centerMapOnSelected(false);
 }
 
 function showRoundSplash(text) {
@@ -1422,7 +1530,7 @@ function renderChatMessage(message) {
   const self = message.from === state.viewerId;
   const faction = FACTIONS[message.faction] || null;
   const meta = faction ? `${faction.name} · ${formatChatTime(message.ts)}` : formatChatTime(message.ts);
-  return `<div class="chat-message ${self ? 'self' : ''}">
+  return `<div class="chat-message ${self ? 'self' : ''}" data-id="${esc(String(message.id ?? ''))}">
     <span class="chat-avatar ${faction ? `f-${message.faction}` : 'f-none'}">${(faction || FACTIONS.dragon).icon}</span>
     <div class="chat-bubble">
       <div class="chat-meta-line"><b>${self ? '你' : esc(message.name)}</b><small>${meta}</small></div>
@@ -1453,7 +1561,15 @@ function updateLobbyChatOnly() {
   const box = $('#lobbyChatMessages');
   if (!box) return;
   const messages = state.room?.chat || [];
-  box.innerHTML = renderChatMessages(messages, LOBBY_CHAT_EMPTY);
+  const rendered = Number(box.dataset.count || 0);
+  const lastId = box.dataset.lastId || '';
+  if (rendered > 0 && rendered < messages.length && lastId === String(messages[rendered - 1]?.id ?? '')) {
+    for (const item of messages.slice(rendered)) appendChatMessageTo(box, item);
+  } else if (!(rendered === messages.length && lastId === String(messages[messages.length - 1]?.id ?? ''))) {
+    box.innerHTML = renderChatMessages(messages, LOBBY_CHAT_EMPTY);
+  }
+  box.dataset.count = String(messages.length);
+  box.dataset.lastId = String(messages[messages.length - 1]?.id ?? '');
   const count = $('#lobbyChatCount');
   if (count) count.textContent = `${messages.length}/80`;
   box.scrollTop = box.scrollHeight;
@@ -2249,7 +2365,10 @@ async function init() {
   }
   window.addEventListener('nj-game-invite', () => { void loadGameInvites({ notify: true }); });
   window.addEventListener('resize', () => {
-    if (state.screen === 'game' && state.game) renderMap();
+    if (state.screen !== 'game' || !state.game) return;
+    const narrow = window.matchMedia('(max-width: 860px)').matches;
+    if (state.mapNarrow !== narrow) { state.mapNarrow = narrow; renderMap(); }
+    else scheduleMapRecentering();
   });
   if (!state.inviteTimer) {
     state.inviteTimer = setInterval(() => {

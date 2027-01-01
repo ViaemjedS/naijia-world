@@ -1,3 +1,6 @@
+// ⚠️ 已过时（2027-01-01）：本脚本依赖 Google Fonts 在线 API 且面向旧版（根目录 public/）文案，
+// 直接重跑会用旧文案子集覆盖 fonts-game.css 里的新离线子集（mashan-brush/zcool-game）。
+// 现行做法见 README「性能优化」：fontsource 全量字体 + fontTools 离线裁剪（.runtime/rebuild-fonts.py）。
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';

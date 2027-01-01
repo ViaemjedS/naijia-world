@@ -4,6 +4,9 @@ import AppIcon from '../components/AppIcon.vue';
 import CgOverlay from '../components/CgOverlay.vue';
 import TabBar from '../components/TabBar.vue';
 import '../styles/app.css';
+// 序章 CG 的门户字体（毛笔字/站酷）只给趣物页；游戏页用自己的 fonts-game.css，
+// 避免两套 @font-face 同名家族在游戏页重复触发大切片下载。
+import '../styles/fonts-portal.css';
 
 defineOptions({ name: 'FunPage' });
 

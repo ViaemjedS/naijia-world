@@ -282,13 +282,18 @@ function applyServerState(data) {
 }
 
 let lastScreenName = null;
+// 滚动位置用被动监听缓存：switchScreen 里直接读 window.scrollY 会在刚渲染完
+// 大量节点（如进对局的 #gameScreen）后触发强制同步布局，造成 100ms+ 长任务。
+let cachedScrollY = 0;
+window.addEventListener('scroll', () => { cachedScrollY = window.scrollY; }, { passive: true });
 function switchScreen() {
   $('#homeScreen').classList.toggle('hidden', state.screen !== 'home');
   $('#lobbyScreen').classList.toggle('hidden', state.screen !== 'lobby');
   $('#gameScreen').classList.toggle('hidden', state.screen !== 'game');
   document.body.classList.toggle('gj-lobby', state.screen === 'lobby');
-  // 只有真正切换屏幕且当前已滚动时才重置滚动；首屏未滚动时不调用，避免强制同步布局卡顿
-  if (lastScreenName !== state.screen && (window.scrollY || document.documentElement.scrollTop || document.body.scrollTop)) {
+  // 只有真正切换屏幕且当前已滚动时才重置滚动（读缓存值，不触发强制布局；
+  // scroll 被动监听已覆盖用户滚动与刷新后的滚动恢复，无需兜底读取）
+  if (lastScreenName !== state.screen && cachedScrollY > 0) {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
   lastScreenName = state.screen;

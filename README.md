@@ -183,6 +183,15 @@ npm run admin -- reset-password <新密码>      # 直接带参数重置（密�
   <img src="docs/screenshots/rules-mobile.jpg" width="24%" alt="手机规则弹窗">
 </p>
 
+## 性能优化
+
+- **游戏页字体子集离线重裁**：`fonts-game.css` 的三套字体按当前代码文案重新裁剪——毛笔字（Ma Shan Zheng，仅用于标题/牌匾/CG 的 88 个字）从 420KB 降到 27KB（`mashan-brush.woff2`），正文字（ZCOOL XiaoWei，按 `web/src/legacy/game.js`、`GamePage.vue`、`CgOverlay.vue`、`medieval.css`、`src/engine.mjs` 等全部文案覆盖）从 365KB 降到 187KB（`zcool-game.woff2`），并修复了旧子集缺字（109 个正文字、9 个毛笔字此前静默回退楷体）。游戏页字体总量 900KB → 257KB。子集用 fontsource 全量字体（`npm pack @fontsource/ma-shan-zheng @fontsource/zcool-xiaowei --registry=https://registry.npmmirror.com`）+ fontTools subset（`pyftsubset --flavor=woff2`）离线生成，不再依赖 Google Fonts；新增毛笔字文案时需把新字加进裁剪字符表（`.runtime/rebuild-fonts.py`，未入库）后重跑。
+- **字体按页面隔离**：`fonts-portal.css`（趣物页序章 CG 用）改用独立家族名 `Ma Shan Zheng Portal` / `ZCOOL XiaoWei Portal`（在 `CgOverlay.vue` 的 `--brush/--display` 引用），导入从 `CgOverlay.vue` 移到 `FunPage.vue`。此前路由预取会把趣物页 CSS 注入游戏页，同名家族触发 portal 大切片（215KB）在游戏页重复下载。
+- **序章 CG 视频重压**：两段 12 秒视频从 9.4/16.7 Mbps 超码压到 CRF 25（14.3MB→3.3MB、25.3MB→4.7MB，合计 39.6MB→8MB），并加 `+faststart`（moov 前置，可边下边播）；抽帧对比画质无可见差异。
+- **`switchScreen` 强制布局修复**：`web/src/legacy/game.js` 的屏幕切换此前在渲染完 575 个节点后读 `window.scrollY` 触发强制同步布局（CPU×4 下 115ms 长任务），改为被动 scroll 监听缓存滚动位置后再读。
+- **清理死 CSS 引用**：`styles.css` 中 5 处引用早已不存在的 `faction-*.jpg` / `hero-mascots.jpg`（重构时删除）已清理，消除无效请求与构建警告；视觉由 `medieval.css` 的 SVG 纹章与渐变承担，无变化。
+- 实测（本地 4188，手机 390×844 冷缓存）：`/game` 首屏传输 1495KB → 920KB；地图点击选中 17–73ms（CPU×4），进对局一次性布局约 100–150ms 属正常开销。
+
 ## 当前已实现
 
 - 简洁白色主题五 Tab：`/` 首页、`/fun` 趣物、`/chat` 聊天、`/notifications` 通知、`/me` 我的；手机端底部导航、桌面端左侧导航；奶家争霸与奶歌收录在趣物页（奶家争霸：进入游戏 / 立即试玩 / 观看序章；奶歌：创建 / 邀请码 / 好友邀请进房，同步播放、滚动歌词、房间聊天、网易云官方曲库点歌与半数同意切歌），旧 `/social`、`/game.html`、`/song.html` 等地址自动重定向。

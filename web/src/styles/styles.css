@@ -670,9 +670,6 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .brand-mark {
   color: transparent !important;
   font-size: 0 !important;
-  background-image: url('/assets/faction-dragon.jpg');
-  background-size: cover;
-  background-position: 50% 24%;
   border: 1px solid rgba(255,255,255,0.32);
 }
 
@@ -784,7 +781,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .lobby-screen {
   background:
     linear-gradient(180deg, rgba(247,240,223,0.92), rgba(242,232,210,0.96)),
-    url('/assets/hero-mascots.jpg') center 32% / cover fixed;
+    rgba(13, 20, 18, 1);
 }
 
 .seat-card { background: rgba(255,252,244,0.9); }
@@ -848,10 +845,10 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   border: 1px solid rgba(255,255,255,0.78);
   box-shadow: 0 3px 8px rgba(46, 35, 18, 0.18);
 }
-.f-dragon .chip-avatar, .resource-hero.f-dragon .resource-hero-id b { background-image: url('/assets/faction-dragon.jpg'); }
-.f-bull .chip-avatar, .resource-hero.f-bull .resource-hero-id b { background-image: url('/assets/faction-bull.jpg'); }
-.f-rat .chip-avatar, .resource-hero.f-rat .resource-hero-id b { background-image: url('/assets/faction-rat.jpg'); }
-.f-pear .chip-avatar, .resource-hero.f-pear .resource-hero-id b { background-image: url('/assets/faction-pear.jpg'); }
+.f-dragon .chip-avatar, .resource-hero.f-dragon .resource-hero-id b { background-color: var(--f-color); }
+.f-bull .chip-avatar, .resource-hero.f-bull .resource-hero-id b { background-color: var(--f-color); }
+.f-rat .chip-avatar, .resource-hero.f-rat .resource-hero-id b { background-color: var(--f-color); }
+.f-pear .chip-avatar, .resource-hero.f-pear .resource-hero-id b { background-color: var(--f-color); }
 .f-pear .chip-avatar, .resource-hero.f-pear .resource-hero-id b { background-position: 50% 44%; }
 .f-rat .chip-avatar, .resource-hero.f-rat .resource-hero-id b { background-position: 50% 30%; }
 .f-bull .chip-avatar, .resource-hero.f-bull .resource-hero-id b { background-position: 50% 21%; }
@@ -1655,7 +1652,7 @@ body { background: #111817; }
 .danger-btn { background: linear-gradient(#b94938, #8e3126); color: #fff0cf; border: 2px solid #291512; box-shadow: 0 3px 0 #4e1d16; }
 
 /* Lobby in the same adventure-board language */
-.lobby-screen { background: linear-gradient(rgba(10, 17, 16, 0.84), rgba(13, 20, 18, 0.9)), url('/assets/hero-mascots.jpg') center 32% / cover fixed; }
+.lobby-screen { background: linear-gradient(rgba(10, 17, 16, 0.84), rgba(13, 20, 18, 0.9)), rgba(13, 20, 18, 1); }
 .lobby-header .brand-copy strong { color: #f7e5b3; }
 .lobby-header .brand-copy small { color: #bfab7e; }
 .lobby-header .text-btn { color: #ead8aa; }
